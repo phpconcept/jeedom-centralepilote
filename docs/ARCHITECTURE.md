@@ -5,6 +5,7 @@
 > La documentation utilisateur reste le [README](../README.md).
 > Les points d'attention (§11) ont été vérifiés sur le banc de test de jeedom-dev (§12).
 > Les lots de corrections 1 à 6 (§13) sont appliqués sur jeedom-dev.
+> Le lot 7 (dérogation temporaire, §5.4 et §13.14) ouvre la version 2.0.0-dev, en décembre 2026.
 
 ## 1. Objet
 
@@ -56,7 +57,7 @@ commencent par un garde du type `cpIsType(...)`.
 | `fallback_<mode>` | code de mode ou vide | Mode de repli si le mode demandé n'est pas supporté. Utilisé seulement s'il est lui-même supporté ; sinon, `cpModeAlternative()` choisit le mode supporté le plus proche (§13, C1). L'interface le laisse **vide** tant que l'utilisateur ne le choisit pas explicitement. |
 | `bypass_type` / `bypass_mode` | `no`/`no`, `delestage`/(`delestage`\|`eco`\|`horsgel`), `open_window`/`off` | Surcharge temporaire du pilotage. |
 | `delestage_sortie_time` | `Y-m-d-H-i` ou vide | Échéance de la temporisation de sortie de délestage (§5.3). Clé interne, non saisie. |
-| `trigger_list` | `{'Y-m-d-H-i': {type:'trigger_time', mode, time}}` | Changements de pilotage horodatés, triés par clé. (L'en-tête de la classe mentionne `trigger_mode`, le code utilise `trigger_time`.) |
+| `trigger_list` | `{'Y-m-d-H-i': {type:'trigger_time', mode, time, derogation?}}` | Changements de pilotage horodatés, triés par clé. `derogation` vaut 1 sur le trigger de fin d'une dérogation temporaire (§5.4). (L'en-tête de la classe mentionne `trigger_mode`, le code utilise `trigger_time`.) |
 | `temperature` | `#id#` d'une commande info | Température mesurée (optionnel). |
 | `radiateur_temperature_<mode>` / `zone_temperature_<mode>` | valeur ou `#id#` | Consigne locale ; vide, c'est la valeur de la centrale qui s'applique. |
 | **Radiateur uniquement** | | |
@@ -95,6 +96,7 @@ y photographie l'état en base (nom, isEnable, zone, nature, modes supportés) p
 | `window_open`, `window_close`, `window_swap` | action/other | Bypass fenêtre ouverte. `window_close` ne lève que ce bypass, jamais un délestage (§13, C21). |
 | `window_status` | info/string | `open` / `close`. |
 | `delestage_exit` | action/other | Met fin à la temporisation de sortie de délestage. Visible uniquement pendant celle-ci. Sur une zone, libère aussi ses radiateurs. |
+| `confort_temp`, `eco_temp` | action/other, masquées | Dérogation temporaire (§5.4) : le mode jusqu'au prochain changement de programme, puis retour en auto. Destinées aux scénarios et aux boutons physiques. |
 | `refresh` | action/other | Appelle `cpRefresh()`. |
 
 **Centrale** : actions `normal`, `delestage`, `eco`, `horsgel` ; info `etat`, qui stocke le **code**
@@ -226,6 +228,33 @@ radiateurs du bypass, puis leur applique son mode. Un nouveau délestage efface 
 attente. Pendant la temporisation, le widget affiche « Fin de délestage à HH:MM » et un bouton
 (commande `delestage_exit`) permet d'y mettre fin tout de suite.
 
+### 5.4 Dérogation temporaire
+
+Les commandes `confort_temp` et `eco_temp` passent l'équipement en confort ou en éco **manuel**,
+jusqu'au prochain changement de mode de son programme, puis le remettent en `auto`. Elles sont
+pensées pour des boutons physiques utilisés par des personnes qui ne connaissent pas Jeedom.
+
+La dérogation n'ajoute pas d'état : elle réutilise les triggers (§3.2). `cpPilotageTempChangeTo()`
+applique le mode par `cpPilotageChangeTo($mode, false, true)`, comme une demande manuelle, puis pose
+un trigger `auto` marqué `derogation`.
+
+| Règle | Mise en œuvre |
+|---|---|
+| Fin : prochain changement de mode du programme de l'équipement (deux créneaux identiques ne comptent pas), ramené entre +1 h et +24 h | `cpProgDerogationEndTime()`, `cpProgNextChangeTime()`, constantes `CP_DEROGATION_DUREE_MIN` / `_MAX`. Sans changement à venir : +24 h. |
+| Retour en `auto` à la fin, quel que soit le pilotage d'origine | Trigger `auto`, appliqué par `cpEqClockTriggerTick()` au `cron5` qui suit l'échéance. |
+| Une nouvelle dérogation remplace la précédente | `cpPilotageDerogationCancel()` avant de poser le nouveau trigger. |
+| Un autre changement de pilotage annule la dérogation | Commande manuelle (mode ou `auto`) dans `execute()` ; trigger ordinaire qui se déclenche, dans `cpEqClockTriggerTick()`. |
+| Les triggers posés depuis le widget ou un scénario sont conservés | Seuls les triggers marqués `derogation` sont retirés. |
+| Refus, avec un message INFO : équipement désactivé, radiateur piloté par sa zone, équipement délesté | Gardes en tête de `cpPilotageTempChangeTo()`. Pendant la temporisation de sortie, la dérogation est acceptée : la demande manuelle lève déjà le bypass. |
+
+L'annulation n'est **pas** branchée dans `cpPilotageChangeTo()` : cette méthode sert aussi à
+restaurer le pilotage à la sortie d'un bypass (`cpPilotageExitFromBypass()`) et dans `postSave`.
+Une dérogation y serait annulée à chaque fin de délestage ou de fenêtre ouverte.
+
+Limites connues : le trigger est indexé à la minute, il remplace donc un trigger ordinaire posé à
+la même minute (message INFO existant). Pendant une fenêtre ouverte, le mode est mémorisé et le
+trigger posé : si l'échéance tombe avant la fermeture, c'est `auto` qui est mémorisé (§13, lot 2).
+
 ## 6. Flux principaux
 
 ### 6.1 `cron5`
@@ -327,8 +356,8 @@ Options globales (`config`, plugin `centralepilote`) : `standard_widget`, `mode_
 `mode_icon_color_mobile`, ainsi que `version` et `clean_stop`, qui sont internes.
 
 En développement, un `git pull` dans `plugins/centralepilote` ne déclenche pas
-`centralepilote_update()` : `config.version` reste à l'ancienne valeur. Sur jeedom-dev, il vaut
-1.8.5 alors que le code est en 1.8.9. Il faut donc penser à lancer la mise à jour à la main
+`centralepilote_update()` : `config.version` reste à l'ancienne valeur (constaté en septembre
+2026 : 1.8.5 en base pour un code en 1.8.9). Il faut donc penser à lancer la mise à jour à la main
 avant de tester une migration.
 
 ## 10. Conventions de code
@@ -386,9 +415,9 @@ vérifier `cpRefresh()`.
 | 678 | TB Rad CO | 1_commutateur_c_o sur Commutateur-1-A, manuel eco |
 | 679 | TB Rad CH | 1_commutateur_c_h sur Commutateur-1-B, zone Jour |
 | 680 | TB Rad 2C | 2_commutateur sur Commutateur-2-A/2-B, zone Jour, délai de sortie de délestage 30 min |
-| 681 | TB Rad FP6 | fp_device sur Modele FilPilote (6 ordres), auto sur TB Horaire, délai 30 min, capteur de TB Capteurs (675) |
+| 681 | TB Rad FP6 | fp_device sur Modele FilPilote (6 ordres), auto sur TB Horaire, capteur de TB Capteurs (675). Délai de sortie de délestage à 30 min lors des tests de septembre, à 0 en décembre 2026. |
 | 682 | TB Rad FP4 | fp_device sur Modele FilPilote 4orders, manuel confort |
-| 683 | TB Rad Virtuel | créé en `virtuel` sur Commutateur-3-A/3-B, puis passé en 1_commutateur_c_o sur 3-A (T6). Orphelin de la zone 677 après T8, sorti de la zone par `cpZoneCleanOrphans()`. |
+| 683 | TB Rad Virtuel | créé en `virtuel` sur Commutateur-3-A/3-B, puis passé en 1_commutateur_c_o sur 3-A (T6). Orphelin de la zone 677 après T8, sorti de la zone par `cpZoneCleanOrphans()`. Délai de sortie de délestage : 5 min (le seul du banc en décembre 2026). |
 | 684 | TB Rad UI | fp_device sur Modele FilPilote 4orders B, créé entièrement par l'interface (replis vides). Hors zone. |
 | 685 | TB Rad FP6 copie | copie de 681 (T7), désactivée |
 
@@ -613,6 +642,40 @@ pas dans ses commandes.
 détruit**, et pas seulement que l'exception a été levée. Un test destructif exécuté sur le banc doit
 par ailleurs être considéré comme destructif tant que l'inverse n'est pas prouvé.
 
+### 13.14 Lot 7 (01/12/2026) : dérogation temporaire, version 2.0.0-dev
+
+Première évolution fonctionnelle après les lots de correction. Besoin : piloter des radiateurs avec
+des interrupteurs Zigbee à 4 boutons, utilisables par des personnes qui ignorent qu'il y a un
+Jeedom (voir §5.4 pour les règles).
+
+| Sous-lot | Contenu |
+|---|---|
+| 7a | `CP_VERSION` et `info.json` en `2.0.0-dev`. `version_compare('2.0.0-dev', '2.0.0', '<')` est vrai : la migration `2.0.0` se rejoue à chaque mise à jour jusqu'à la publication, d'où son idempotence. |
+| 7b | `cpProgNextModeFromClockTick()` gagne un paramètre de sortie optionnel `$p_next_delta` (délai en minutes ; la minute est relevée avant l'arrondi du mode demi-heure). Nouvelles `cpProgNextChangeTime()` (timestamp, calculé en heure locale par `mktime()`, juste aux changements d'heure) et `cpProgDerogationEndTime()`. |
+| 7c | Commandes `confort_temp` / `eco_temp`, `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()`, marque `derogation` posée par `cpPilotageSetTriggerTime()`, annulation dans `execute()` et `cpEqClockTriggerTick()`, migration `centralepilote_update_v_2_0_0()` (`install.php` garde ses fins de ligne CRLF). |
+| 7d | Cette documentation, et le changelog du README. |
+
+**Choix de conception.** La règle « jusqu'à minuit » a été écartée : un appui à 23h50 n'aurait duré
+que dix minutes. La fin tient compte de toutes les transitions, hors-gel et off compris : une
+dérogation ne doit pas faire chauffer une pièce pendant un créneau que la programmation a voulu
+vide. La première idée de durée minimale (« prendre la transition suivante si la prochaine est
+trop proche ») a été abandonnée en revue : un confort demandé à 21h58 aurait duré jusqu'au
+lendemain matin. L'encadrement entre +1 h et +24 h la remplace, et évite aussi un confort oublié
+tout un week-end.
+
+### 13.15 Vérifications du lot 7
+
+| Test | Résultat |
+|---|---|
+| Migration | `config.version` 1.9.0 → 2.0.0-dev ; `confort_temp` et `eco_temp` créées, masquées, sur les 15 radiateurs et zones. |
+| Calcul de la fin, dans Jeedom | À 18h34 : TB Horaire → 19h34 (transition à 19h00, portée à 1 h) ; TB Demi-heure → +24 h (transition à plus de 24 h) ; programme par défaut → +24 h. |
+| Dérogation sur TB Rad FP6 | Confort manuel, trigger `auto` marqué. Échéance avancée puis tick : retour en auto. |
+| Annulation | Dérogation puis `horsgel` manuel : trigger retiré. |
+| Délestage | Refusée pendant le délestage ; acceptée pendant la temporisation de sortie de TB Rad Virtuel, le bypass étant levé avant la pose du trigger. |
+| Zone | Refusée sur TB Rad CH (en zone) ; acceptée sur TB Zone Jour, propagée à ses radiateurs. |
+| Widget | Badge de trigger et prochain changement vérifiés visuellement dans le navigateur. |
+| Non-régression | `cron5` complet sans warning ni erreur. |
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -653,9 +716,14 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_virtual_cmd.php` | `cpVirtualCmdCheck()` et `cpExecuteVirtualCmd()` : syntaxe, commande absente, type info, équipement désactivé ou absent, exception et `Error` à l'exécution, et surtout qu'une expression invalide n'exécute **rien** | 17 (C2) |
 | `test_mode_code.php` | `cpModeGetFromCmd()` et `cpModeGetCodeFromName()` : priorité de `mode_code`, repli sur `etat`, équipement neuf, langue changée avec et sans `mode_code` | 4, 16 |
 | `test_triggers.php` | `cpEqClockTriggerTick()` : trigger échu, à venir, `time` absent, `mode` absent, type inconnu, valeur non tabulaire | C23 |
+| `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
+| `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire | lot 7 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`) | 5, 8, 9, 11, 12, 13, 14, C21-C24 |
 
-Total : 64 tests répartis en 6 suites.
+Total : 95 tests répartis en 8 suites.
+
+Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
+modifier dans la classe impose de les modifier aussi dans le test.
 
 ### 14.4 Ce que les tests ne couvrent pas
 

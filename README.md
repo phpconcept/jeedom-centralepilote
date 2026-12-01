@@ -98,6 +98,25 @@ Un click sur le bouton bleu, permet de visualiser les programmations prévues, d
 
 Notez que les déclenchements ne sont pas persistant (ou récurrent), ils sont automatiquement supprimés une fois la date passée.
 
+#### Dérogation temporaire (boutons physiques, scénarios)
+
+Deux commandes, « Confort temporaire » et « Eco temporaire », passent un radiateur ou une zone en
+confort ou en éco jusqu'au prochain changement de son programme, puis le remettent automatiquement
+en mode auto. Elles sont pensées pour un bouton physique (interrupteur Zigbee, par exemple) que
+n'importe qui peut utiliser : « j'ai froid maintenant », et la programmation reprend d'elle-même.
+
+- La fin est au prochain changement de mode du programme, mais jamais moins d'une heure ni plus de
+  24 heures après l'appui.
+- La fin prévue apparaît comme un déclenchement programmé (bouton bleu du widget).
+- Toute autre commande (un autre mode, Auto, un déclenchement programmé qui arrive) annule la
+  dérogation. Un nouvel appui la remplace.
+- La dérogation est refusée pendant un délestage, et sur un radiateur qui appartient à une zone :
+  c'est alors la zone qu'il faut piloter.
+
+Ces commandes sont masquées sur le widget. Exemple de scénario pour un interrupteur à 4 boutons :
+déclencheur sur la commande du bouton, puis « Confort temporaire » pour `1_single`, « Eco
+temporaire » pour `2_single`, « Auto » pour `3_single`, « HorsGel » pour `4_single`.
+
 #### Mode fenêtre ouverte
 
 Lorsque l'on appuie sur le bouton ![selection de la programmation](docs/images/bouton_fenetre.png) on passe en pilotage "fenêtre ouverte". Le radiateur passe en mode éteint, le bouton devient vert, et le bouton du mode actif devient bleu. Pour revenir en mode normal, il faut simplement appuyer sur le même bouton.
@@ -224,6 +243,14 @@ De plus, à partir du moment où le délestage n'est plus actif, il est possible
 ## Aspects Techniques
 
 ### Change Logs
+
+Release v2.0.0 (en développement) :
+- Nouveautés :
+  - Dérogation temporaire : nouvelles commandes « Confort temporaire » et « Eco
+    temporaire ». Le radiateur ou la zone passe dans ce mode jusqu'au prochain
+    changement de son programme (au moins une heure, au plus 24 heures), puis revient
+    en mode auto. Idéal pour un bouton physique utilisé par toute la maison. Voir la
+    section « Dérogation temporaire ».
 
 Release v1.9.0 :
 - Nouveautés :
