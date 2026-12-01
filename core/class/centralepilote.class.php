@@ -70,6 +70,10 @@ class centralepilote extends eqLogic {
     */
     var $_pre_save_cache;
 
+    // ----- Dérogation temporaire : bornes de sa durée, en secondes
+    const CP_DEROGATION_DUREE_MIN = 3600;
+    const CP_DEROGATION_DUREE_MAX = 86400;
+
     /*     * ***********************Methode static*************************** */
 
     /*
@@ -985,11 +989,12 @@ class centralepilote extends eqLogic {
      * Returned value : 
      * ---------------------------------------------------------------------------
      */
-    public static function cpProgNextModeFromClockTick($p_id, &$p_next_mode, &$p_next_jour, &$p_next_time, $p_jour='', $p_heure='', $p_minute='') {
+    public static function cpProgNextModeFromClockTick($p_id, &$p_next_mode, &$p_next_jour, &$p_next_time, $p_jour='', $p_heure='', $p_minute='', &$p_next_delta=null) {
       // TBC : conifgurable defautl value ?
       $p_next_mode = '';
       $p_next_jour = '';
       $p_next_time = '';
+      $p_next_delta = null;
       $v_jour_nom = [1=>'lundi',2=>'mardi',3=>'mercredi',4=>'jeudi',5=>'vendredi',6=>'samedi',7=>'dimanche'];
       $v_jour_index = ['lundi'=>1,'mardi'=>2,'mercredi'=>3,'jeudi'=>4,'vendredi'=>5,'samedi'=>6,'dimanche'=>7];
 
@@ -1005,6 +1010,9 @@ class centralepilote extends eqLogic {
         $p_minute = date("i");  // de 00 à 59
       }
       
+      // ----- Mémorise la minute, avant son arrondi au créneau en mode demi-heure
+      $v_minute_ref = intval($p_minute);
+
       $v_prog = centralepilote::cpProgLoad($p_id);
       if (!is_array($v_prog)) {
         centralepilote::log('debug', "cpProgNextModeFromClockTick() : Unknown programme id '".$p_id."'.");
@@ -1075,6 +1083,9 @@ class centralepilote extends eqLogic {
             $p_next_jour = $i_nom_jour;
           }
           $p_next_time = $i_heure.'h'.(($i_minute == 30) ? '30' : '');
+          // ----- Délai en minutes depuis l'heure demandée : i créneaux depuis le début du créneau courant
+          $v_pas_minutes = ($v_mode_demiheure ? 30 : 60);
+          $p_next_delta = $i * $v_pas_minutes - ($v_minute_ref % $v_pas_minutes);
           centralepilote::log('debug', "cpProgNextModeFromClockTick() : Next mode :'".$p_next_mode."', jour :'".$p_next_jour."', time :'".$p_next_time."'.");
           return(true);
         }
@@ -1083,6 +1094,74 @@ class centralepilote extends eqLogic {
       // ----- Semaine entière dans le même mode : pas de prochain changement
       centralepilote::log('debug', "cpProgNextModeFromClockTick() : Full week with same mode.");
       return(false);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgNextChangeTime()
+     * Description :
+     *   Retourne l'heure du prochain changement de mode du programme, à partir
+     *   de l'heure $p_now. Deux créneaux consécutifs dans le même mode ne sont
+     *   pas un changement.
+     *   Le calcul est fait en heure locale par mktime(), qui normalise les
+     *   minutes qui débordent : le résultat reste juste aux changements d'heure.
+     * Parameters :
+     *   $p_id : id du programme
+     *   $p_now : timestamp Unix de référence (time() si 0)
+     * Returned value : timestamp Unix du prochain changement, ou false s'il n'y
+     *   en a pas (programme inconnu ou incomplet, semaine entière dans le même mode)
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgNextChangeTime($p_id, $p_now=0) {
+      if ($p_now == 0) {
+        $p_now = time();
+      }
+      $v_jour_nom = [1=>'lundi',2=>'mardi',3=>'mercredi',4=>'jeudi',5=>'vendredi',6=>'samedi',7=>'dimanche'];
+
+      $v_mode = '';
+      $v_jour = '';
+      $v_time = '';
+      $v_delta = null;
+      $v_found = centralepilote::cpProgNextModeFromClockTick($p_id, $v_mode, $v_jour, $v_time,
+                                                              $v_jour_nom[date('N', $p_now)], date('G', $p_now), date('i', $p_now),
+                                                              $v_delta);
+      if (!$v_found || ($v_delta === null)) {
+        return(false);
+      }
+
+      return(mktime(intval(date('G', $p_now)), intval(date('i', $p_now)) + $v_delta, 0,
+                    intval(date('n', $p_now)), intval(date('j', $p_now)), intval(date('Y', $p_now))));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgDerogationEndTime()
+     * Description :
+     *   Heure de fin d'une dérogation temporaire : le prochain changement de
+     *   mode du programme, ramené entre $p_now + CP_DEROGATION_DUREE_MIN et
+     *   $p_now + CP_DEROGATION_DUREE_MAX. Sans changement de mode à venir, la
+     *   durée maximale s'applique.
+     * Parameters :
+     *   $p_id : id du programme
+     *   $p_now : timestamp Unix de référence (time() si 0)
+     * Returned value : timestamp Unix de fin de la dérogation
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgDerogationEndTime($p_id, $p_now=0) {
+      if ($p_now == 0) {
+        $p_now = time();
+      }
+      $v_min = $p_now + centralepilote::CP_DEROGATION_DUREE_MIN;
+      $v_max = $p_now + centralepilote::CP_DEROGATION_DUREE_MAX;
+
+      // ----- Pas de changement de mode à venir : durée maximale
+      $v_end = centralepilote::cpProgNextChangeTime($p_id, $p_now);
+      if ($v_end === false) {
+        centralepilote::log('debug', "cpProgDerogationEndTime() : pas de changement de mode à venir pour le programme '".$p_id."', durée maximale appliquée.");
+        return($v_max);
+      }
+
+      return(min(max($v_end, $v_min), $v_max));
     }
     /* -------------------------------------------------------------------------*/
 
