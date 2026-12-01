@@ -1402,6 +1402,10 @@ class centralepilote extends eqLogic {
         $this->cpCmdCreate('window_status', ['name'=>'Window Status', 'type'=>'info', 'subtype'=>'string', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++]);
 
         $this->cpCmdCreate('delestage_exit', ['name'=>'Fin Temporisation Delestage', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++, 'icon'=>'icon jeedom-sanslimite']);
+
+        // ----- Dérogation temporaire : destinées aux scénarios et aux boutons, masquées par défaut
+        $this->cpCmdCreate('confort_temp', ['name'=>'Confort temporaire', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++, 'icon'=>centralepilote::cpModeGetIconClass('confort')]);
+        $this->cpCmdCreate('eco_temp', ['name'=>'Eco temporaire', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++, 'icon'=>centralepilote::cpModeGetIconClass('eco')]);
         
         // ----- Update value list for the command 'programme_select' which is of subtype 'select'
         $this->cpCmdProgrammeSelectUpdate(centralepilote::cpProgValueList());
@@ -3786,7 +3790,7 @@ class centralepilote extends eqLogic {
      * Returned value : 
      * ---------------------------------------------------------------------------
      */
-    public function cpPilotageSetTriggerTime($p_mode, $p_trigger_time) {
+    public function cpPilotageSetTriggerTime($p_mode, $p_trigger_time, $p_derogation=false) {
       centralepilote::log('debug', "[".$this->getName()."]->cpPilotageSetTriggerTime('".$p_mode."', '".$p_trigger_time."')");
       
       // ----- Check that the device is enable
@@ -3830,6 +3834,10 @@ class centralepilote extends eqLogic {
       $v_trigger_item['type'] = 'trigger_time';
       $v_trigger_item['mode'] = $p_mode;
       $v_trigger_item['time'] = $v_date;
+      if ($p_derogation) {
+        // ----- Fin de dérogation : annulée par tout autre changement de pilotage
+        $v_trigger_item['derogation'] = 1;
+      }
       
       // ----- Look if existing trigger
       if (isset($v_trigger_list[$v_date])) {
@@ -3897,6 +3905,97 @@ class centralepilote extends eqLogic {
         
         centralepilote::log('info', "Equipement '".$this->getName()."', remove trigger '".$p_id."'.");
       
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpPilotageTempChangeTo()
+     * Description :
+     *   Dérogation temporaire : passe l'équipement dans le mode demandé, en
+     *   pilotage manuel, et pose un trigger de retour en 'auto' au prochain
+     *   changement de mode de son programme (borné par cpProgDerogationEndTime()).
+     *   Une dérogation en cours est remplacée.
+     *   Refusée, avec un message, pour un équipement désactivé, un radiateur
+     *   piloté par sa zone et un équipement délesté (sauf pendant la
+     *   temporisation de sortie, où la demande manuelle met fin au délestage).
+     * Parameters :
+     *   $p_mode : mode de la dérogation ('confort', 'eco', ...)
+     * Returned value : true si la dérogation est posée, false sinon
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageTempChangeTo($p_mode) {
+      // ----- Only for 'radiateur' or 'zone'
+      if (!$this->cpIsType(array('radiateur','zone'))) {
+        return(false);
+      }
+
+      if (!centralepilote::cpModeExist($p_mode)) {
+        centralepilote::log('error', "Equipement '".$this->getName()."' : mode de dérogation inconnu '".$p_mode."'.");
+        return(false);
+      }
+
+      if (!$this->getIsEnable()) {
+        centralepilote::log('info', "Equipement '".$this->getName()."' désactivé : dérogation '".$p_mode."' refusée.");
+        return(false);
+      }
+
+      if ($this->cpPilotageIsZone()) {
+        centralepilote::log('info', "Radiateur '".$this->getName()."' piloté par sa zone : dérogation '".$p_mode."' refusée, elle se demande sur la zone.");
+        return(false);
+      }
+
+      // ----- Délestage : sinon le mode mémorisé deviendrait permanent à la sortie
+      if (($this->cpGetConf('bypass_type') == 'delestage') && ($this->cpGetConf('delestage_sortie_time') == '')) {
+        centralepilote::log('info', "Equipement '".$this->getName()."' délesté : dérogation '".$p_mode."' refusée.");
+        return(false);
+      }
+
+      // ----- Fin de la dérogation, d'après le programme de l'équipement
+      $v_end = centralepilote::cpProgDerogationEndTime($this->cpGetConf('programme_id'));
+
+      // ----- Remplace une dérogation en cours, puis applique le mode comme une demande manuelle
+      $this->cpPilotageDerogationCancel();
+      $this->cpPilotageChangeTo($p_mode, false, true);
+
+      // ----- Retour en 'auto' à l'échéance
+      $this->cpPilotageSetTriggerTime('auto', $v_end, true);
+
+      centralepilote::log('info', "Equipement '".$this->getName()."' : dérogation '".$p_mode."' jusqu'au ".date('d/m H:i', $v_end).", puis retour en auto.");
+      return(true);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpPilotageDerogationCancel()
+     * Description :
+     *   Retire les triggers de fin de dérogation en attente. Les autres
+     *   triggers (posés depuis le widget ou un scénario) sont conservés.
+     * Parameters : aucun
+     * Returned value : nombre de triggers retirés
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageDerogationCancel() {
+      $v_trigger_list = $this->cpGetConf('trigger_list');
+      if (!is_array($v_trigger_list)) {
+        return(0);
+      }
+
+      $v_nb = 0;
+      foreach ($v_trigger_list as $v_date => $v_trigger) {
+        if (is_array($v_trigger) && !empty($v_trigger['derogation'])) {
+          unset($v_trigger_list[$v_date]);
+          $v_nb++;
+        }
+      }
+      if ($v_nb == 0) {
+        return(0);
+      }
+
+      centralepilote::log('info', "Equipement '".$this->getName()."' : dérogation en cours annulée.");
+      $this->setConfiguration('trigger_list', $v_trigger_list);
+      $this->save();
+      $this->refreshWidget();
+      return($v_nb);
     }
     /* -------------------------------------------------------------------------*/
 
@@ -4401,6 +4500,7 @@ class centralepilote extends eqLogic {
       
       // ----- Look for triggers to do
       $v_flag_trigger = false;
+      $v_cancel_derogation = false;
       foreach ($v_trigger_list as $v_date => $v_trigger) {
         // ----- Entree invalide (configuration editee a la main, format plus ancien, ...)
         if (!is_array($v_trigger) || !isset($v_trigger['mode']) || (($v_trigger['type'] ?? '') != 'trigger_time')) {
@@ -4416,6 +4516,10 @@ class centralepilote extends eqLogic {
           // ----- Do the action
           centralepilote::log('debug',  "At '".$p_now."', start trigger type '".$v_trigger['type']."', scheduled '".$v_trigger['time']."', mode '".$v_trigger['mode']."'");
           $this->cpPilotageChangeTo($v_trigger['mode']);
+          // ----- Un trigger ordinaire met fin à une dérogation en attente
+          if (empty($v_trigger['derogation'])) {
+            $v_cancel_derogation = true;
+          }
           
           // ----- Remove the trigger
           unset($v_trigger_list[$v_date]);
@@ -4426,6 +4530,16 @@ class centralepilote extends eqLogic {
         }
       }
       
+      // ----- Retire les dérogations encore en attente
+      if ($v_cancel_derogation) {
+        foreach ($v_trigger_list as $v_date => $v_trigger) {
+          if (is_array($v_trigger) && !empty($v_trigger['derogation'])) {
+            centralepilote::log('info', "Equipement '".$this->getName()."' : dérogation jusqu'à '".$v_date."' annulée par un changement programmé.");
+            unset($v_trigger_list[$v_date]);
+          }
+        }
+      }
+
       // ----- Look for list to update
       if ($v_flag_trigger) {
         $this->setConfiguration('trigger_list', $v_trigger_list);
@@ -4954,6 +5068,7 @@ class centralepiloteCmd extends cmd {
 		}
         
 		if ($v_logical_id == 'auto') {        
+          $eqLogic->cpPilotageDerogationCancel();
           $eqLogic->cpPilotageChangeTo($v_logical_id, false, true);
 		  return;
 		}
@@ -4983,8 +5098,15 @@ class centralepiloteCmd extends cmd {
 		  return;
 		}
 
+        // ----- Dérogation temporaire
+        if (($v_logical_id == 'confort_temp') || ($v_logical_id == 'eco_temp')) {
+          $eqLogic->cpPilotageTempChangeTo(substr($v_logical_id, 0, -strlen('_temp')));
+          return;
+        }
+
         // ----- Look for all other commands that should be a mode
         if (centralepilote::cpModeExist($v_logical_id)) {
+          $eqLogic->cpPilotageDerogationCancel();
           $eqLogic->cpPilotageChangeTo($v_logical_id, false, true);
           return;
         }
