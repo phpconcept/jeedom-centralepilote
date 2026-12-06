@@ -400,6 +400,7 @@ au test du §12.2.
 | 16 | Un `etat` vide (radiateur neuf, copie) est interprété comme `eco` par `cpModeGetFromCmd()`. La première demande `eco`, ou un pilotage `eco` déjà positionné, est ignorée (« already in mode 'eco', skip »). Le radiateur n'est commandé qu'au premier `cpRefresh()`, et seulement s'il a des statuts. | **Corrigé** (lot 2) |
 | 17 | `cpModeAlternative()` n'applique qu'un seul niveau de repli et ne vérifie pas que le mode de repli est supporté. Sans repli ou avec un repli non supporté, `cpModeChangeTo()` exécute une commande vide (WARNING) **et met quand même `etat` à jour** : l'état affiché est faux. `cpRefresh()` réessaie ensuite à chaque cron5. Conséquences constatées : un C/O en hors-gel reste en confort, et un C/H **continue de chauffer pendant un délestage**. | **Corrigé** (lot 1, C1 et C2) |
 | 18 | `cpProgNextModeFromClockTick()` : quand le prochain changement tombe le même jour de la semaine mais la semaine suivante, le jour n'est pas renseigné. Le widget affiche alors l'heure comme si c'était aujourd'hui. | **Corrigé** (lot 4) |
+| 19 | Page de configuration : `saveEqLogic()` filtrait les attributs enregistrés d'après une liste codée en dur, à tenir à jour à la main. Un attribut absent de la liste n'était **jamais enregistré, sans aucun message** (`utils::a2o()` applique la configuration clé par clé, donc une clé absente garde sa valeur). C'était le cas du champ **Notes de la centrale**, affiché mais impossible à enregistrer. | **Corrigé** (lot 8, §15) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -676,6 +677,35 @@ tout un week-end.
 | Widget | Badge de trigger et prochain changement vérifiés visuellement dans le navigateur. |
 | Non-régression | `cron5` complet sans warning ni erreur. |
 
+### 13.16 Lot 8 (06/12/2026) : filtrage de la page de configuration déduit du DOM
+
+Jusqu'ici `saveEqLogic()` reconstruisait `configuration` à partir d'une liste blanche
+d'attributs codée en dur (39 pour le radiateur, 14 pour la zone, 6 pour la centrale). Le
+filtrage lui-même était correct, mais chaque champ ajouté à la page devait être reporté dans
+cette liste, et un oubli était **silencieux** : la valeur saisie était simplement ignorée.
+
+Le risque s'était déjà réalisé : `notes`, affiché hors panneau donc pour les trois natures,
+figurait dans les listes `radiateur` et `zone` mais pas dans `centrale`. **Les notes de la
+centrale ne pouvaient pas être enregistrées**, et la clé était absente de sa configuration en
+base alors qu'elle existait sur tous les autres équipements.
+
+| Correction | Détail |
+|---|---|
+| `saveEqLogic()` | Le filtrage est déduit du DOM (§15) : plus de liste d'attributs à maintenir. |
+| `tests/test_statique.php` | Trois contrôles : pas de clé de configuration en double, tout panneau déclaré, et filtrage par panneau et non par liste blanche. |
+
+**Équivalence vérifiée avant application**, en assemblant la page et ses trois inclusions puis
+en calculant les clés envoyées par nature selon les deux méthodes :
+
+| Nature | Ancienne liste | Nouvelle règle | Écart |
+|---|---|---|---|
+| radiateur | 40 | 40 | identique |
+| zone | 15 | 15 | identique |
+| centrale | 7 | 8 | `notes` ajouté |
+
+Aucune clé n'est perdue : le changement reproduit le comportement existant et corrige le seul
+écart constaté.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -718,9 +748,10 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_triggers.php` | `cpEqClockTriggerTick()` : trigger échu, à venir, `time` absent, `mode` absent, type inconnu, valeur non tabulaire | C23 |
 | `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
 | `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire | lot 7 |
-| `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`) | 5, 8, 9, 11, 12, 13, 14, C21-C24 |
+| `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
+| `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`) | 5, 8, 9, 11, 12, 13, 14, 19, C21-C24 |
 
-Total : 95 tests répartis en 8 suites.
+Total : 101 tests répartis en 9 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
@@ -738,3 +769,51 @@ Créer `tests/test_<sujet>.php` : `run_all.php` le détecte automatiquement (`gl
 Le squelette tient en trois lignes : `require_once __DIR__.'/harness.php';`, puis `cp_build_class()`
 avec les bouchons nécessaires et la liste des méthodes à extraire, puis les appels à
 `cp_test::eq()` / `cp_test::ok()`. Terminer par `exit(cp_test::bilan());`.
+
+## 15. Page de configuration : trois natures dans un seul DOM
+
+La page d'un équipement contient les champs des **trois natures** (radiateur, zone, centrale) :
+les panneaux des autres natures sont simplement masqués en CSS, mais ils restent dans le DOM.
+
+Deux comportements du cœur en découlent :
+
+- `getJeeValues()` (`core/dom/dom.utils.js`) ramasse **tous** les `.eqLogicAttr` de la page,
+  sans filtre de visibilité. Deux champs de même `data-l2key` sont empilés dans un **tableau**,
+  et la valeur devient inexploitable.
+- `utils::a2o()` applique la configuration **clé par clé** : une clé absente du tableau envoyé
+  **garde sa valeur en base** au lieu d'être supprimée. Filtrer est donc sans danger pour les
+  clés internes (`pilotage`, `trigger_list`, `prog_list`…), qui ne sont pas dans la page — mais
+  un champ filtré par erreur n'est jamais enregistré, et sans message.
+
+### 15.1 Structure des panneaux
+
+| Emplacement | Clés | Natures |
+|---|---|---|
+| hors panneau | `type`, `notes` | les trois |
+| `cp_panel_radiateur` | nature fil-pilote, liens, `command_*`, `statut_*`, `fallback_*`, consignes `radiateur_*`, `puissance`, `zone` | radiateur |
+| `cp_panel_radiateur_zone` | `support_*`, `temperature`, `delestage_sortie_delai` | radiateur + zone |
+| `cp_panel_zone` | consignes `zone_temperature_*` | zone |
+| `cp_panel_centrale` | `temperature_externe`, consignes `temperature_*` | centrale |
+
+Les champs de catégorie utilisent `data-l1key="category"` : ils sont hors du périmètre de
+`saveEqLogic()`, qui ne touche que `configuration`.
+
+### 15.2 Règle de filtrage
+
+`saveEqLogic()` (`desktop/js/centralepilote.js`) déclare, dans `g_cp_nature_panels`, les
+panneaux appartenant à chaque nature. Il retire ensuite de `configuration` les clés qui
+n'apparaissent **que** dans des panneaux d'une autre nature.
+
+La condition « que » importe : un champ commun reste enregistré même si la même clé apparaît
+aussi dans un panneau étranger. Le filtrage ne peut donc pas supprimer par erreur un champ
+partagé.
+
+**Pour ajouter un champ**, il suffit de le placer dans le bon panneau — il n'y a aucune liste
+à mettre à jour. Deux règles à respecter :
+
+1. un champ spécifique à une nature va dans le panneau de cette nature ;
+2. une clé `data-l2key` ne doit jamais apparaître deux fois dans la page.
+
+Les deux sont vérifiées par `tests/test_statique.php`, suite « Page de configuration :
+filtrage par panneau ». Un nouveau panneau doit être ajouté à `g_cp_nature_panels`, sinon le
+test échoue.

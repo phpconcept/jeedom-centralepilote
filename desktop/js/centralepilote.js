@@ -668,103 +668,86 @@ function cp_fp_device_cancel_select() {
 
 /*
  * saveEqLogic callback called by plugin.template before saving an eqLogic
- * 
+ *
+ * getJeeValues() ramasse TOUS les champs .eqLogicAttr de la page, panneaux
+ * masques compris : sans filtrage, enregistrer un radiateur ecrirait aussi les
+ * cles des panneaux de la zone et de la centrale (a vide).
+ *
+ * Le filtrage est deduit du DOM, et non d'une liste d'attributs a maintenir :
+ * chaque nature declare les panneaux qui lui appartiennent, et on retire les
+ * cles de configuration qui n'apparaissent QUE dans les panneaux d'une autre
+ * nature. Ajouter un champ ne demande donc aucune mise a jour ici, a condition
+ * de le placer dans le bon panneau.
+ * Cf. docs/ARCHITECTURE.md §15.
  */
+
+// ----- Panneaux de la page appartenant a chaque nature d'equipement. Toute
+//       classe cp_panel_* utilisee dans les pages doit figurer ici : c'est
+//       verifie par tests/test_statique.php.
+var g_cp_nature_panels = {
+  'radiateur' : ['cp_panel_radiateur', 'cp_panel_radiateur_zone'],
+  'zone'      : ['cp_panel_zone',      'cp_panel_radiateur_zone'],
+  'centrale'  : ['cp_panel_centrale']
+};
+
 function saveEqLogic(_eqLogic) {
-  // ----- Temporary table to store the new list of configuration attributes/values
-  var v_new_conf = {};
 
-  var v_att_to_save = { "radiateur" : 
-                          {"support_confort":1,
-                           "support_confort_1":1,
-                           "support_confort_2":1,
-                           "support_eco":1,
-                           "support_horsgel":1,
-                           "support_off":1,
-                           "temperature":1,
-                           "puissance":1,
-                           "zone":1,
-                           "delestage_sortie_delai":1,
-                           "notes":1,
-                           "nature_fil_pilote":1,
-                           "lien_commutateur":1,
-                           "lien_commutateur_a":1,
-                           "lien_commutateur_b":1,
-                           "command_confort":1,
-                           "statut_confort":1,
-                           "fallback_confort":1,
-                           "command_eco":1,
-                           "statut_eco":1,
-                           "fallback_eco":1,
-                           "command_horsgel":1,
-                           "statut_horsgel":1,
-                           "fallback_horsgel":1,
-                           "command_off":1,
-                           "statut_off":1,
-                           "fallback_off":1,
-                           "command_confort_1":1,
-                           "statut_confort_1":1,
-                           "fallback_confort_1":1,
-                           "command_confort_2":1,
-                           "statut_confort_2":1,
-                           "fallback_confort_2":1,
-                           "radiateur_temperature_confort":1,
-                           "radiateur_temperature_confort_1":1,
-                           "radiateur_temperature_confort_2":1,
-                           "radiateur_temperature_eco":1,
-                           "radiateur_temperature_horsgel":1,
-                           "fp_device_id":1
-                           }
-                        ,"zone" : 
-                          {"support_confort":1,
-                           "support_confort_1":1,
-                           "support_confort_2":1,
-                           "support_eco":1,
-                           "support_horsgel":1,
-                           "support_off":1,
-                           "temperature":1,
-                           "delestage_sortie_delai":1,
-                           "notes":1,
-                           "zone_temperature_confort":1,
-                           "zone_temperature_confort_1":1,
-                           "zone_temperature_confort_2":1,
-                           "zone_temperature_eco":1,
-                           "zone_temperature_horsgel":1}
-                        ,"centrale" : 
-                          {"temperature_externe":1,
-                           "temperature_confort":1,
-                           "temperature_confort_1":1,
-                           "temperature_confort_2":1,
-                           "temperature_eco":1,
-                           "temperature_horsgel":1}
-                        };
-
-
-  for (v_item in _eqLogic.configuration ) {
-    
-    // ----- eqLogic type, should be 'radiateur', 'zone' or 'centrale'
-    var v_type = _eqLogic.configuration.type;
-    if ((v_type != 'radiateur') && (v_type != 'zone') && (v_type != 'centrale')) {
-      $('#div_alert').showAlert({message: 'saveEqLogic() : Type inconnu : '+v_type, level: 'warning'});
-      return _eqLogic;
-    }
-    
-    // ----- Look if this is an attribute to save for this object type
-    if ((v_att_to_save[v_type][v_item]) || (v_item == 'type')) {
-      //console.log('item to save : '+v_item);
-      v_new_conf[v_item] = _eqLogic.configuration[v_item];
-    }
-    
-    else {
-      //console.log('item not to save : '+v_item);
-    }
-
+  if (!_eqLogic.configuration) {
+    return _eqLogic;
   }
 
-  // ----- Change for filtered list
-  _eqLogic.configuration = v_new_conf;
-  
+  // ----- Nature de l'equipement : 'radiateur', 'zone' ou 'centrale'
+  var v_type = _eqLogic.configuration.type;
+  if (!g_cp_nature_panels[v_type]) {
+    $('#div_alert').showAlert({message: 'saveEqLogic() : Type inconnu : '+v_type, level: 'warning'});
+    return _eqLogic;
+  }
+
+  // ----- Panneaux appartenant aux autres natures
+  var v_own_panels = g_cp_nature_panels[v_type];
+  var v_foreign_panels = [];
+  for (var v_nature in g_cp_nature_panels) {
+    g_cp_nature_panels[v_nature].forEach(function (v_panel) {
+      if ((v_own_panels.indexOf(v_panel) == -1) && (v_foreign_panels.indexOf(v_panel) == -1)) {
+        v_foreign_panels.push(v_panel);
+      }
+    });
+  }
+
+  // ----- Classement des champs de configuration de la page : ceux qui sont
+  //       dans un panneau d'une autre nature, et ceux qui sont ailleurs
+  //       (hors panneau, ou dans un panneau de la nature en cours).
+  var v_in_foreign = {};
+  var v_elsewhere  = {};
+  $('.eqLogicAttr[data-l1key=configuration][data-l2key]').each(function () {
+    var v_elt = $(this);
+    var v_key = v_elt.attr('data-l2key');
+    var v_is_foreign = false;
+    for (var v_i = 0; v_i < v_foreign_panels.length; v_i++) {
+      if (v_elt.closest('.' + v_foreign_panels[v_i]).length > 0) {
+        v_is_foreign = true;
+        break;
+      }
+    }
+    if (v_is_foreign) {
+      v_in_foreign[v_key] = 1;
+    }
+    else {
+      v_elsewhere[v_key] = 1;
+    }
+  });
+
+  // ----- Une cle n'est retiree que si TOUTES ses occurrences sont dans des
+  //       panneaux d'une autre nature : un champ commun reste donc sauvegarde
+  //       meme si la meme cle apparaissait aussi dans un panneau etranger.
+  for (var v_key in v_in_foreign) {
+    if (!v_elsewhere[v_key]) {
+      delete _eqLogic.configuration[v_key];
+    }
+  }
+
   return _eqLogic;
 }
+
 
 

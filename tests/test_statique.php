@@ -64,4 +64,56 @@ $nb = 0;
 foreach (explode("\n", $src) as $l) { if (preg_match('#^\s*//\s*\$(this|v_|eq)#', $l)) $nb++; }
 cp_test::eq('aucune ligne de code morte en commentaire //', 0, $nb);
 
+cp_test::suite('Page de configuration : filtrage par panneau (saveEqLogic)');
+
+// Les champs des trois natures coexistent dans le DOM, panneaux masqués compris :
+// getJeeValues() les ramasse tous, et deux champs de même clé seraient sauvés en
+// tableau. saveEqLogic() filtre d'après les panneaux ; ces contrôles vérifient que
+// la page reste compatible avec ce filtrage. Cf. ARCHITECTURE.md §15.
+$v_pages = array('desktop/php/centralepilote.php',
+                 'desktop/php/centralepilote_radiateur.inc.php',
+                 'desktop/php/centralepilote_zone.inc.php',
+                 'desktop/php/centralepilote_centrale.inc.php');
+$v_html = '';
+foreach ($v_pages as $v_page) {
+  $v_html .= file_get_contents($racine.'/'.$v_page);
+}
+$v_js = file_get_contents($racine.'/desktop/js/centralepilote.js');
+
+// ----- 1. Une clé de configuration ne doit pas apparaître deux fois : getJeeValues()
+//          en ferait un tableau, et la valeur serait inexploitable.
+$v_cles = array();
+preg_match_all('/<(?:input|select|textarea)\b[^>]*>/i', $v_html, $m_tags);
+foreach ($m_tags[0] as $v_tag) {
+  if (strpos($v_tag, 'eqLogicAttr') === false) continue;
+  if (strpos($v_tag, 'data-l1key="configuration"') === false) continue;
+  if (!preg_match('/data-l2key="([^"]+)"/', $v_tag, $m_k)) continue;
+  $v_cles[$m_k[1]] = (isset($v_cles[$m_k[1]]) ? $v_cles[$m_k[1]] : 0) + 1;
+}
+cp_test::ok('des champs de configuration sont trouvés dans la page', count($v_cles) > 10);
+$v_doublons = array();
+foreach ($v_cles as $v_cle => $v_nb) {
+  if ($v_nb > 1) $v_doublons[] = $v_cle;
+}
+cp_test::eq('aucune clé de configuration en double dans la page', array(), $v_doublons);
+
+// ----- 2. Tout panneau cp_panel_* de la page doit être déclaré dans la table des
+//          natures : sinon ses champs seraient enregistrés pour toutes les natures.
+$v_declares = array();
+if (preg_match('/var g_cp_nature_panels\s*=\s*\{(.*?)\};/s', $v_js, $m_tab)) {
+  preg_match_all("/'(cp_panel_[a-z_]+)'/", $m_tab[1], $m_p);
+  $v_declares = array_unique($m_p[1]);
+}
+cp_test::ok('la table g_cp_nature_panels est trouvée dans le JS', count($v_declares) > 0);
+preg_match_all('/cp_panel_[a-z_]+/', $v_html, $m_used);
+$v_exceptions = array('cp_panel_waiting');   // panneau d'attente, ne porte aucun champ
+cp_test::eq('tout panneau de la page est déclaré dans g_cp_nature_panels', array(),
+  array_values(array_diff(array_unique($m_used[0]), $v_declares, $v_exceptions)));
+
+// ----- 3. Le filtrage ne repose plus sur une liste d'attributs à maintenir à la main
+//          (un attribut oublié n'était alors jamais enregistré, sans message).
+cp_test::ok('saveEqLogic() filtre par panneau et non par liste blanche',
+  strpos($v_js, 'v_att_to_save') === false
+  && strpos($v_js, 'g_cp_nature_panels[v_type]') !== false);
+
 exit(cp_test::bilan());
