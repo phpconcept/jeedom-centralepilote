@@ -165,6 +165,10 @@ $('.eqLogicAction[data-action=cp_add_zone]').off('click').on('click', function (
  *   Notice that 'type' is hidden so only the jeedom core is chnaging it when loading an object
  */
 
+// ----- Compteur des cycles d'attente de cp_equipement_display_init(), remis a
+//       zero a chaque ouverture d'equipement (cf. ARCHITECTURE.md §16).
+var g_cp_count_selector = 0;
+
 $("#cp_type").change( function() {
   //console.log('change type :'+$('#cp_type').value());
   if ($('#cp_type').value() != '') {
@@ -178,7 +182,6 @@ $("#cp_type").change( function() {
   }
 });
 
-var g_cp_count_selector = 0;
 $(".li_eqLogic,.eqLogicDisplayCard").off('click').on('click', function () {
   //placeholder pour faire une action lors de l'ouverture, mais pb de délai pour mise à jour des valeurs de l'équipement
   

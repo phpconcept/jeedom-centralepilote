@@ -4,8 +4,12 @@
 const fs  = require('fs');
 const src = fs.readFileSync(__dirname + '/../../desktop/js/centralepilote.js', 'utf8');
 
-// ----- Extraction : du declencheur change() a la fin de cp_equipement_display_init()
-const a = src.indexOf('$("#cp_type").change(');
+// ----- Extraction : du premier des deux reperes (declaration du compteur ou
+//       declencheur change()) jusqu'a la fin de cp_equipement_display_init(),
+//       pour rester valable quel que soit l'ordre des deux dans le source.
+const reperes = ['var g_cp_count_selector', '$("#cp_type").change(']
+                  .map((s) => src.indexOf(s)).filter((i) => i >= 0);
+const a = reperes.length === 2 ? Math.min.apply(null, reperes) : -1;
 const f = src.indexOf('function cp_equipement_display_init');
 let depth = 0, end = -1;
 for (let k = src.indexOf('{', f); k >= 0 && k < src.length; k++) {
