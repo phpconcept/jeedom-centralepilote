@@ -401,6 +401,7 @@ au test du §12.2.
 | 17 | `cpModeAlternative()` n'applique qu'un seul niveau de repli et ne vérifie pas que le mode de repli est supporté. Sans repli ou avec un repli non supporté, `cpModeChangeTo()` exécute une commande vide (WARNING) **et met quand même `etat` à jour** : l'état affiché est faux. `cpRefresh()` réessaie ensuite à chaque cron5. Conséquences constatées : un C/O en hors-gel reste en confort, et un C/H **continue de chauffer pendant un délestage**. | **Corrigé** (lot 1, C1 et C2) |
 | 18 | `cpProgNextModeFromClockTick()` : quand le prochain changement tombe le même jour de la semaine mais la semaine suivante, le jour n'est pas renseigné. Le widget affiche alors l'heure comme si c'était aujourd'hui. | **Corrigé** (lot 4) |
 | 19 | Page de configuration : `saveEqLogic()` filtrait les attributs enregistrés d'après une liste codée en dur, à tenir à jour à la main. Un attribut absent de la liste n'était **jamais enregistré, sans aucun message** (`utils::a2o()` applique la configuration clé par clé, donc une clé absente garde sa valeur). C'était le cas du champ **Notes de la centrale**, affiché mais impossible à enregistrer. | **Corrigé** (lot 8, §15) |
+| 20 | Page de configuration : l'icône d'attente (`cp_panel_waiting`) n'était masquée qu'à la **dernière ligne** de `cp_equipement_display_init()`. Trois chemins laissaient donc la roue tourner indéfiniment, sans aucun message : une erreur JS dans une des trois fonctions d'initialisation, l'abandon au bout du compteur d'attente, et surtout **le compteur `g_cp_count_selector` jamais remis à zéro** — cumulatif sur toute la vie de la page, il finissait par faire partir en abandon immédiat toute nouvelle ouverture d'équipement. | **Corrigé** (lot 9, §16) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -706,6 +707,44 @@ en calculant les clés envoyées par nature selon les deux méthodes :
 Aucune clé n'est perdue : le changement reproduit le comportement existant et corrige le seul
 écart constaté.
 
+### 13.17 Lot 9 (07/12/2026) : l'icône d'attente masquée dans tous les cas
+
+Contexte : symptôme d'« attente infinie » à l'ouverture de la page de configuration, d'abord
+attribué à un `include` fautif (point 2 de la relecture du 06/12) et classé sans cause
+identifiée, aucune anomalie d'`include` n'ayant été trouvée. La relecture du chemin
+d'initialisation en a donné trois causes, toutes réelles.
+
+**1. Le compteur d'attente n'était jamais remis à zéro.** `cp_equipement_display_init()` attend
+que le core ait renseigné le champ caché `type`, en se rappelant toutes les 100 ms, et abandonne
+au-delà de 100 cycles. `g_cp_count_selector` était déclaré une fois au chargement du fichier et
+seulement incrémenté : il cumulait les cycles de **toutes** les ouvertures d'équipement de la
+page. Passé une centaine de cycles cumulés, toute nouvelle ouverture partait directement en
+abandon, donc en roue perpétuelle. C'est l'explication la plus probable du symptôme observé, et
+elle rend compte de son caractère erratique : il faut plusieurs ouvertures lentes pour
+l'atteindre. Le compteur est désormais remis à zéro par le déclencheur `change()` sur `#cp_type`,
+à chaque ouverture.
+
+**2. L'abandon était muet.** Le `return` de la branche d'abandon laissait l'icône affichée sans
+rien signaler (`// TBC : error impossible d'afficher ...`). Il masque maintenant l'attente et
+affiche une alerte `danger` invitant à rouvrir la configuration.
+
+**3. Une erreur d'initialisation sautait le masquage.** Le `hide()` étant la dernière
+instruction, toute exception levée par `cp_centrale_display_init()`,
+`cp_radiateur_display_init()` ou `cp_zone_display_init()` laissait la page figée sur la roue. Le
+masquage est passé dans un `finally` : l'exception continue de remonter, donc reste visible en
+console, mais la page redevient utilisable.
+
+Le masquage n'a **pas** été simplement remonté en tête de fonction : c'est l'initialisation qui
+masque les panneaux des autres natures (§15), et masquer l'attente avant elle afficherait
+brièvement les trois natures en même temps.
+
+Au passage, la branche du type inconnu, jusque-là silencieuse (`// TBC : valeur non supportée`),
+affiche une alerte `warning`.
+
+Vérification : les 14 cas de `tests/test_js_display_init.php` sont verts sur la version corrigée,
+et 5 d'entre eux échouent sur la version d'avant le lot — les 9 autres, qui portent sur des
+comportements inchangés, restent verts. Les tests mesurent donc bien le correctif.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -749,9 +788,10 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
 | `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire | lot 7 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
+| `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`) | 5, 8, 9, 11, 12, 13, 14, 19, C21-C24 |
 
-Total : 101 tests répartis en 9 suites.
+Total : 102 tests répartis en 10 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
@@ -817,3 +857,28 @@ partagé.
 Les deux sont vérifiées par `tests/test_statique.php`, suite « Page de configuration :
 filtrage par panneau ». Un nouveau panneau doit être ajouté à `g_cp_nature_panels`, sinon le
 test échoue.
+
+## 16. Icône d'attente de la page de configuration
+
+La page de configuration affiche un panneau d'attente (`cp_panel_waiting`, dans
+`desktop/php/centralepilote.php`) tant que l'équipement n'est pas chargé et son affichage
+initialisé : les trois natures partagent un seul DOM (§15), donc la page n'est présentable
+qu'une fois masqués les panneaux des autres natures.
+
+Déroulement :
+
+1. le core Jeedom charge l'équipement et renseigne le champ caché `type` ;
+2. le `change()` sur `#cp_type` remet `g_cp_count_selector` à zéro et programme
+   `cp_equipement_display_init()` à 100 ms ;
+3. celle-ci attend que `type` soit renseigné, en se rappelant toutes les 100 ms, jusqu'à
+   100 fois (10 s) ;
+4. elle appelle l'initialisation propre à la nature, puis masque l'attente dans un `finally`.
+
+**Règle : toute sortie de `cp_equipement_display_init()` doit masquer `cp_panel_waiting`**, sauf
+celle qui reprogramme un rappel. Une sortie qui l'oublie ne produit aucun message d'erreur mais
+une page définitivement figée sur la roue d'attente — le symptôme le plus coûteux à diagnostiquer,
+puisque rien ne le signale ni dans l'interface ni dans les logs.
+
+C'est la raison du `finally` plutôt qu'un `hide()` en fin de fonction, et la raison pour laquelle
+le compteur d'attente doit être remis à zéro à chaque ouverture et non seulement incrémenté
+(§13.17). Les sorties et la remise à zéro sont couvertes par `tests/test_js_display_init.php`.

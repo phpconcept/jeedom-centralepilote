@@ -170,6 +170,10 @@ $("#cp_type").change( function() {
   if ($('#cp_type').value() != '') {
     //cp_equipement_display_init();
     // Need some delay for all the attributes of the objects to be loaded
+    // ----- Remise a zero du compteur d'attente : sans cela il est cumulatif
+    //       sur toute la vie de la page, et au bout d'une centaine de cycles
+    //       toute nouvelle ouverture part directement en abandon.
+    g_cp_count_selector = 0;
     setTimeout(cp_equipement_display_init, 100); // 100msec
   }
 });
@@ -203,33 +207,40 @@ function cp_equipement_display_init() {
 
     g_cp_count_selector++;
     if (g_cp_count_selector > 100) {
-      // TBC : error impossible d'afficher ...
+      // ----- Abandon au bout de 10s : masquer l'attente et le dire, plutot que
+      //       de laisser la roue tourner indefiniment sans aucun message.
+      $('.cp_panel_waiting').hide();
+      $('#div_alert').showAlert({message: 'Le chargement de l\'equipement n\'a pas abouti. Fermez puis rouvrez la configuration.', level: 'danger'});
       return;
     }
     setTimeout(cp_equipement_display_init, 100);
-    // TBC : faut-il mettre un stop à une boucle potentiellement infinie ....
     return;
   }
-  
-  //console.log('type is '+v_type);
-    
-  // ----- Initialisation du display
-  if (v_type == 'centrale') {
-    cp_centrale_display_init();
-  }
-  else if (v_type == 'radiateur') {
-    cp_radiateur_display_init();
-  }
-  else if (v_type == 'zone') {
-    cp_zone_display_init();
-  }
-  else {
-    // TBC : valeur non supportée
-    //console.log('Unexpected type is "'+v_type+'"');
-  }
 
-  // ----- Cacher l'icone d'attente
-  $('.cp_panel_waiting').hide();
+  //console.log('type is '+v_type);
+
+  // ----- Initialisation du display. L'icone d'attente est masquee dans tous les
+  //       cas (finally), y compris si l'initialisation leve une erreur : sinon la
+  //       moindre erreur JS laisse la page bloquee sur la roue d'attente, sans
+  //       rien dans l'interface. Cf. ARCHITECTURE.md §16.
+  try {
+    if (v_type == 'centrale') {
+      cp_centrale_display_init();
+    }
+    else if (v_type == 'radiateur') {
+      cp_radiateur_display_init();
+    }
+    else if (v_type == 'zone') {
+      cp_zone_display_init();
+    }
+    else {
+      $('#div_alert').showAlert({message: 'cp_equipement_display_init() : Type inconnu : '+v_type, level: 'warning'});
+    }
+  }
+  finally {
+    // ----- Cacher l'icone d'attente
+    $('.cp_panel_waiting').hide();
+  }
 
   //console.log('id:'+$('#cp_id').val()+'(count:'+g_cp_count_selector+')');
 }
