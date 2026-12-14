@@ -132,7 +132,7 @@ cp_test::ok('la liste des triggers du widget exclut la fin de dérogation',
   preg_match('/empty\(.v_trigger\[.derogation.\]\)/', $v_tohtml) === 1);
 cp_test::ok('la ligne de dérogation est alimentée par toHtml_radiateur()',
   strpos($v_tohtml, '#derogation_text#') !== false
-  && strpos($v_tohtml, 'cpPilotageDerogationEnd()') !== false);
+  && strpos($v_tohtml, 'cpPilotageDerogationEnd(') !== false);
 
 // ----- 2. Les deux widgets doivent porter la ligne, le bouton et son action.
 foreach (array('dashboard', 'mobile') as $v_version) {
@@ -143,8 +143,10 @@ foreach (array('dashboard', 'mobile') as $v_version) {
     && strpos($v_tpl, '#derogation_text#') !== false);
   // Le bouton exécute la commande 'auto' : c'est elle qui retire le trigger ET
   // repasse en automatique. Une commande dédiée ne ferait que la moitié du travail.
-  cp_test::ok($v_version.' : le bouton de retour exécute la commande auto',
-    preg_match('/cp_derogation_cancel.{0,20}on\(.click.{0,400}cmd_auto_id/s', $v_tpl) === 1);
+  // Le bouton applique le mode de retour mémorisé, qui n'est plus forcément 'auto' :
+  // la commande correspondante retire le trigger de fin au passage.
+  cp_test::ok($v_version.' : le bouton de retour exécute le mode de retour mémorisé',
+    preg_match('/cp_derogation_cancel.{0,120}on\(.click.{0,400}derogation_retour_cmd_id/s', $v_tpl) === 1);
   // Le libellé traduit contient une apostrophe (« Jusqu'à ... ») : le comparer dans une
   // chaîne JavaScript refermait la chaîne et interrompait tout le script du widget.
   // Le bouton vit dans un conteneur de type bloc : c'est lui qui lui donne sa propre
@@ -163,7 +165,12 @@ foreach (array('dashboard', 'mobile') as $v_version) {
 $v_i18n = json_decode(file_get_contents($v_racine.'/core/i18n/en_US.json'), true);
 $v_cle  = 'plugins/centralepilote/core/class/centralepilote.class.php';
 cp_test::ok('les libellés de la dérogation sont traduits dans la bonne section',
-  isset($v_i18n[$v_cle]['Jusqu\'à %s, puis automatique'])
+  isset($v_i18n[$v_cle]['Jusqu\'à %s, puis %s'])
+  && isset($v_i18n[$v_cle]['%s jusqu\'à %s, puis %s'])
+  && isset($v_i18n[$v_cle]['Jusqu\'à'])
+  && isset($v_i18n[$v_cle]['puis'])
+  && isset($v_i18n[$v_cle]['Changer de mode à une heure donnée'])
+  && isset($v_i18n[$v_cle]['Changer de mode jusqu\'à une heure donnée'])
   && isset($v_i18n[$v_cle]['Revenir en automatique maintenant']));
 
 exit(cp_test::bilan());

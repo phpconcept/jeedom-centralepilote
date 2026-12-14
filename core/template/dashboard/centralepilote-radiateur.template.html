@@ -83,9 +83,8 @@
     </div>
     
     <div class="row">
-      <div class="cp_area_prog_select cp_area" style="display:none;">
+      <div class="cp_area_prog_select cp_area clearfix" style="border:1px solid rgba(127,127,127,0.55);border-radius:4px;padding:6px 2px 2px 2px;margin-top:4px;margin-left:15px;margin-right:15px;display:none;">
         <div class="col-sm-12" >
-          <br>
           <span ><i>#title_select_programmation#</i> : </span>
           <select class="selectCmd cp_prog_select" style="width:80%!important; margin-bottom:5px;">
             <option value="0">Default</option>
@@ -103,22 +102,26 @@
     </div>
     
     <div class="row">
-      <div class="cp_area_trigger_add cp_area" style="display:none;">
-        <div class="col-sm-10" style="text-align: right!important;">
-            <br>
-            #title_a# 
-            <select class="cp_trigger_time" style="width:25%!important;">
+      <div class="cp_area_trigger_add cp_area clearfix" style="border:1px solid rgba(127,127,127,0.55);border-radius:4px;padding:6px 2px 2px 2px;margin-top:4px;margin-left:15px;margin-right:15px;display:none;">
+        <div class="col-sm-2">
+          <a class="btn btn-sm btn-default tooltips cp_trigger_type cp_trigger_type_time" title="#title_type_time#"><i class="#icon_button_trigger#" style="font-size:16px;"></i></a>
+          <br>
+          <a class="btn btn-sm btn-default tooltips cp_trigger_type cp_trigger_type_derog" title="#title_type_derog#"><i class="fas fa-history" style="font-size:16px;"></i></a>
+        </div>
+        <div class="col-sm-8" style="text-align: right!important;">
+            <span class="cp_trigger_label_a">#title_a#</span><span class="cp_trigger_label_until" style="display:none;">#title_until#</span> 
+            <select class="cp_trigger_time" style="width:auto!important;">
               <option value="1">1h</option>
               <option value="2">2h</option>
-            </select><select class="cp_trigger_time_min" style="width:25%!important;">
+            </select><select class="cp_trigger_time_min" style="width:auto!important;">
               <option value="0">00</option>
               <option value="15">15</option>
               <option value="30">30</option>
               <option value="45">45</option>
             </select>
             <input type="hidden" class="cp_trigger_time_ref" value="">
+            <input type="hidden" class="cp_trigger_is_derog" value="0">
             <br>
-            #title_Mode#  
             <select class="cp_trigger_mode" style="width:50%!important;">
               <option value="-">#title_Choisir#</option>
               <option value="#cmd_confort_logicalid#" class="cp_mode_button_#cmd_confort_show#">#cmd_confort_name#</option>
@@ -128,13 +131,12 @@
               <option value="#cmd_horsgel_logicalid#" class="cp_mode_button_#cmd_horsgel_show#">#cmd_horsgel_name#</option>
               <option value="#cmd_off_logicalid#" class="cp_mode_button_#cmd_off_show#">#cmd_off_name#</option>
               <option value="#cmd_auto_logicalid#" class="cp_mode_button_#cmd_auto_show#">#cmd_auto_name#</option>
-            </select>
+            </select><span class="cp_trigger_puis" style="display:none;font-size:11px;">#title_puis#</span><select class="cp_trigger_mode_retour" style="width:44%!important;display:none;"></select>
             <br>
             <span class="cp_trigger_error_msg" style="font-size:12px;color:orange;display:none;"><i>Message</i></span>
           <br>
         </div>
         <div class="col-sm-2">
-          <br>
           <a class="btn btn-sm btn-default tooltips cp_trigger_validate" title="#title_Valider#"><i class="#icon_button_validate#" style="font-size:16px;"></i></a><br>
           <a class="btn btn-sm btn-default tooltips cp_trigger_close" title="#title_Annuler#"><i class="#icon_button_cancel#" style="font-size:16px;"></i></a>
         </div>
@@ -142,14 +144,12 @@
     </div>
     
     <div class="row">
-      <div class="cp_area_trigger_show cp_area" style="display:none;">
+      <div class="cp_area_trigger_show cp_area clearfix" style="border:1px solid rgba(127,127,127,0.55);border-radius:4px;padding:6px 2px 2px 2px;margin-top:4px;margin-left:15px;margin-right:15px;display:none;">
         <div class="col-sm-10" style="text-align: left!important;">
-            <br>
             <span class="cp_trigger_list_show"></span>
           <br>
         </div>
         <div class="col-sm-2">
-          <br>
           <a class="btn btn-sm btn-default tooltips cp_trigger_add" title="#title_Ajouter#"><i class="#icon_button_add#" style="font-size:16px;"></i></a><br>
           <a class="btn btn-sm btn-default tooltips cp_trigger_close" title="#title_Retour#"><i class="#icon_button_cancel#" style="font-size:16px;"></i></a>
         </div>
@@ -198,7 +198,18 @@
     var v_html = '';
     var trigger_list_str = "#cmd_trigger_list#";
     var trigger_list = trigger_list_str.split('|');
+    // ----- Dérogation en cours : en tête, et terminée par un retour anticipé plutôt
+    //       que par une suppression, qui laisserait l'équipement sans terme.
+    if ('#derogation_actif#' == '1') {
+      v_html += '&nbsp;&nbsp;<a class="cp_derogation_end" title="#title_derogation_cancel#"><i class="fas fa-history" style=""></i></a>&nbsp;&nbsp;';
+      v_html += '#derogation_ligne#';
+      v_html += '<br>';
+    }
     for (var i in trigger_list) {
+      // ----- Une liste vide donne [''] : sans ce test, une ligne sans trigger apparaît
+      if (trigger_list[i] == '') {
+        continue;
+      }
       var trigger = trigger_list[i].split(',');
       v_html += '&nbsp;&nbsp;<a class="cp_trigger_delete" data-id="'+trigger[1]+'"><i class="#icon_button_trash#" style=""></i></a>&nbsp;&nbsp;';
       v_html += '#title_Mode# ';
@@ -394,7 +405,7 @@
     $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_open").on('click', function () {
     
       // ----- Look for existing trigger
-      if ('#cmd_trigger_list#' != '') {
+      if (('#cmd_trigger_list#' != '') || ('#derogation_actif#' == '1')) {
       
         $('.eqLogic[data-eqLogic_uid=#uid#] .cp_area').hide();
         $('.eqLogic[data-eqLogic_uid=#uid#] .cp_area_trigger_show').show();    
@@ -411,6 +422,71 @@
      * Description :
      * ---------------------------------------------------------------------------
      */
+    /**---------------------------------------------------------------------------
+     * Method : cp_trigger_set_type_#uid#()
+     * Description : Bascule le formulaire entre un changement programmé ('à telle
+     *               heure') et une dérogation ('jusqu'à telle heure, puis tel mode').
+     * ---------------------------------------------------------------------------
+     */
+    var g_cp_opt_auto_#uid# = null;
+
+    function cp_trigger_set_type_#uid#(p_derog) {
+      var v_eq = '.eqLogic[data-eqLogic_uid=#uid#] ';
+      // ----- Les classes Bootstrap ne suffisent pas dans le thème des widgets : le
+      //       plugin colore ses boutons par style inline, avec !important.
+      $(v_eq + '.cp_trigger_type').attr('style', '');
+      $(v_eq + (p_derog ? '.cp_trigger_type_derog' : '.cp_trigger_type_time')).attr('style', 'background-color: #4ABAF2!important; color: white!important;');
+      $(v_eq + '.cp_trigger_is_derog').val(p_derog ? '1' : '0');
+      $(v_eq + '.cp_trigger_label_a').toggle(!p_derog);
+      $(v_eq + '.cp_trigger_label_until').toggle(p_derog);
+      $(v_eq + '.cp_trigger_puis').toggle(p_derog);
+      $(v_eq + '.cp_trigger_mode_retour').toggle(p_derog);
+      $(v_eq + '.cp_trigger_mode').css('width', p_derog ? '44%' : '50%');
+      $(v_eq + '.cp_trigger_error_msg').hide();
+
+      if (p_derog) {
+        // ----- Le second sélecteur reprend les mêmes modes, sans le 'Choisir ...'
+        var v_sel = $(v_eq + '.cp_trigger_mode_retour');
+        if (v_sel.children().length == 0) {
+          v_sel.append($(v_eq + '.cp_trigger_mode option').not('[value="-"]').clone());
+          v_sel.value('#cmd_auto_logicalid#');
+        }
+
+      // ----- 'auto' n'est pas une dérogation : c'est le mode de retour. On ne le
+      //       propose donc pas ici, plutôt que de le refuser après coup. Il reste
+      //       offert pour un changement programmé, où il a un sens.
+      var v_mode_sel = $(v_eq + '.cp_trigger_mode');
+      if (p_derog) {
+        var v_opt_auto = v_mode_sel.find('option[value="#cmd_auto_logicalid#"]');
+        if (v_opt_auto.length > 0) {
+          if (v_opt_auto.is(':selected')) {
+            v_mode_sel.value('-');
+          }
+          g_cp_opt_auto_#uid# = v_opt_auto.detach();
+        }
+      }
+      else if (g_cp_opt_auto_#uid# != null) {
+        v_mode_sel.append(g_cp_opt_auto_#uid#);
+        g_cp_opt_auto_#uid# = null;
+      }
+        // ----- Échéance proposée : la prochaine transition du programme, et seulement
+        //       si elle figure dans la liste. Sinon le sélecteur garde son défaut,
+        //       l'heure courante + 1, plutôt que de se retrouver vide.
+        var v_sel_h = $(v_eq + '.cp_trigger_time');
+        if (('#derogation_defaut_h#' != '') && (v_sel_h.find('option[value="#derogation_defaut_h#"]').length > 0)) {
+          v_sel_h.value('#derogation_defaut_h#');
+          $(v_eq + '.cp_trigger_time_min').value('#derogation_defaut_m#');
+        }
+      }
+    }
+
+    $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_type_time").on('click', function () {
+      cp_trigger_set_type_#uid#(false);
+    });
+    $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_type_derog").on('click', function () {
+      cp_trigger_set_type_#uid#(true);
+    });
+
     $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_add").on('click', function () {
         //fct_cp_trigger_add_open_#uid#();
         
@@ -438,7 +514,9 @@
       // ----- Storing reference date without h/m/s
       const v_date = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_time_ref').value(v_date.getTime());
-                    
+
+      // ----- Le formulaire s'ouvre sur un changement programmé
+      cp_trigger_set_type_#uid#(false);
     });
     
     /**---------------------------------------------------------------------------
@@ -494,8 +572,20 @@
       
       // TBC : should check if time is already passed or not ....
 
-      // ----- Trigger command with time in sec
-      jeedom.cmd.execute({id: '#cmd_trigger_id#', value: {trigger_type: 'trigger_time', mode: v_mode, trigger_time:(v_trigger_time/1000)}});
+      // ----- Dérogation ou changement programmé, selon le type choisi
+      if ($('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_is_derog').val() == '1') {
+        if (v_mode == '#cmd_auto_logicalid#') {
+          // ----- Déroger vers 'auto' n'aurait pas de sens : c'est le retour, pas la dérogation
+          $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_error_msg ').html('#title_missing_mode#');
+          $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_error_msg ').show();
+          return;
+        }
+        var v_retour = $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_mode_retour option:selected').val();
+        jeedom.cmd.execute({id: '#cmd_trigger_id#', value: {trigger_type: 'trigger_derogation', mode: v_mode, trigger_time:(v_trigger_time/1000), mode_retour: v_retour}});
+      }
+      else {
+        jeedom.cmd.execute({id: '#cmd_trigger_id#', value: {trigger_type: 'trigger_time', mode: v_mode, trigger_time:(v_trigger_time/1000)}});
+      }
 
       // ----- Close panel
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_area').hide();
@@ -516,15 +606,16 @@
 
     /**---------------------------------------------------------------------------
      * Method : $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').on()
-     * Description : Met fin à la dérogation temporaire en cours. La commande 'auto'
-     *               retire le trigger de fin (execute() appelle d'abord
-     *               cpPilotageDerogationCancel()) et repasse en automatique : c'est
-     *               exactement ce qui se serait produit à l'échéance.
+     * Description : Met fin à la dérogation en cours, depuis la carte ou depuis la
+     *               liste du panneau. La commande du mode de retour retire le trigger
+     *               de fin (execute() appelle d'abord cpPilotageDerogationCancel())
+     *               puis applique ce mode : exactement ce qui se serait produit à
+     *               l'échéance, mais tout de suite.
      * ---------------------------------------------------------------------------
      */
-    $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').on('click', function() {
-      if ('#cmd_auto_id#' != '') {
-        jeedom.cmd.execute({id: '#cmd_auto_id#'});
+    $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel, .eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_end').on('click', function() {
+      if ('#derogation_retour_cmd_id#' != '') {
+        jeedom.cmd.execute({id: '#derogation_retour_cmd_id#'});
       }
     });
 

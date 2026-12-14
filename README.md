@@ -251,6 +251,27 @@ Release v2.0.0 (en développement) :
     changement de son programme (au moins une heure, au plus 24 heures), puis revient
     en mode auto. Idéal pour un bouton physique utilisé par toute la maison. Voir la
     section « Dérogation temporaire ».
+  - Le widget affiche la dérogation en cours (« Jusqu'à 17h30, puis Auto ») et un bouton
+    permet d'y mettre fin tout de suite. Jusqu'ici, une dérogation posée par un scénario
+    ou par un bouton physique n'était signalée nulle part.
+  - Une dérogation peut maintenant se poser depuis le widget, par le bouton horloge :
+    on choisit le mode, l'heure de fin et le mode à appliquer ensuite. L'heure proposée
+    par défaut est celle du prochain changement du programme.
+  - Le mode de retour n'est plus forcément « Auto ». On peut demander « Confort jusqu'à
+    18h, puis Hors-Gel » avant de partir pour la soirée.
+  - Le panneau de l'horloge réunit les deux formes : « À telle heure » pour un changement
+    programmé, « Jusqu'à telle heure » pour une dérogation. La dérogation en cours
+    apparaît en tête de la liste, et peut y être terminée.
+  - Si un changement programmé tombe pendant une dérogation, il s'applique et met fin à
+    celle-ci : avec une dérogation jusqu'à 13h30 et une programmation à 13h15, c'est la
+    programmation qui l'emporte.
+
+- Bug corrections :
+  - Les notes de l'équipement « centrale » ne pouvaient pas être enregistrées : le champ
+    était affiché mais son contenu était perdu à la sauvegarde, sans message.
+  - La page de configuration du plugin pouvait rester bloquée sur la roue d'attente après
+    plusieurs ouvertures d'équipements. Elle affiche désormais un message explicite si le
+    chargement n'aboutit pas, au lieu de tourner indéfiniment.
 
 Release v1.9.0 :
 - Nouveautés :

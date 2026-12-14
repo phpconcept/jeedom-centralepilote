@@ -10,6 +10,7 @@ cp_build_class('
   public $appels = array();
   public static function log($l, $m) { self::$logs[] = "[$l] $m"; }
   public static function cpModeExist($m) { return in_array($m, array("confort","confort_1","confort_2","eco","horsgel","off")); }
+  public static function cpPilotageExist($m) { return ($m == "auto") || self::cpModeExist($m); }
   public static function cpProgDerogationEndTime($p_id, $p_now = 0) { return self::$fin; }
   public function cpIsType($t) { return true; }
   public function getName() { return "EQ"; }
@@ -141,5 +142,53 @@ cp_test::eq('après cpPilotageTempChangeTo(), l\'échéance est lisible',
 
 $e->cpPilotageDerogationCancel();
 cp_test::eq('après annulation, plus aucune échéance', 0, $e->cpPilotageDerogationEnd());
+
+cp_test::suite('cpPilotageTempChangeTo : échéance et mode de retour choisis');
+
+// ----- Échéance imposée : elle remplace le calcul d'après le programme
+$e = eq();
+$v_dans_2h = time() + 7200;
+cp_test::ok('dérogation posée avec une échéance choisie', $e->cpPilotageTempChangeTo('confort', $v_dans_2h));
+cp_test::eq('le trigger porte l\'échéance demandée, pas celle du programme',
+  array('pilotage:confort:manuel', 'trigger:auto:'.$v_dans_2h.':derogation'), $e->appels);
+
+// ----- Mode de retour choisi : le trigger le porte, il n'est plus force a 'auto'
+$e = eq();
+cp_test::ok('dérogation posée avec un mode de retour', $e->cpPilotageTempChangeTo('confort', $v_dans_2h, 'horsgel'));
+cp_test::eq('le trigger porte le mode de retour demandé',
+  array('pilotage:confort:manuel', 'trigger:horsgel:'.$v_dans_2h.':derogation'), $e->appels);
+
+// ----- Refus : echeance passee. Rien ne doit avoir ete applique ni detruit.
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'horsgel')));
+cp_test::ok('échéance déjà passée : refusée', !$e->cpPilotageTempChangeTo('confort', time() - 60));
+cp_test::eq('échéance passée : aucun pilotage, aucun trigger touché',
+  array(array(), array('2026-12-01-20-00')), array($e->appels, cles($e)));
+
+// ----- Refus : mode de retour inconnu, meme controle
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'horsgel')));
+cp_test::ok('mode de retour inconnu : refusé', !$e->cpPilotageTempChangeTo('confort', $v_dans_2h, 'inexistant'));
+cp_test::eq('mode de retour inconnu : aucun pilotage, aucun trigger touché',
+  array(array(), array('2026-12-01-20-00')), array($e->appels, cles($e)));
+
+// ----- Sans echeance ni mode de retour : comportement d'origine
+$e = eq();
+cp_test::ok('sans paramètre : dérogation posée', $e->cpPilotageTempChangeTo('eco'));
+cp_test::eq('sans paramètre : échéance du programme et retour en auto',
+  array('pilotage:eco:manuel', 'trigger:auto:'.$fin.':derogation'), $e->appels);
+
+cp_test::suite('cpPilotageDerogationEnd : mode de retour');
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'horsgel', true)));
+$v_mode = 'inchange';
+$e->cpPilotageDerogationEnd($v_mode);
+cp_test::eq('le mode de retour du trigger est rendu', 'horsgel', $v_mode);
+
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'horsgel')));
+$v_mode = 'inchange';
+cp_test::eq('sans dérogation : échéance nulle', 0, $e->cpPilotageDerogationEnd($v_mode));
+cp_test::eq('sans dérogation : mode de retour vide', '', $v_mode);
+
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'auto', true)));
+cp_test::eq('appel sans paramètre de sortie : toujours l\'échéance',
+  mktime(20, 0, 0, 12, 1, 2026), $e->cpPilotageDerogationEnd());
 
 exit(cp_test::bilan());
