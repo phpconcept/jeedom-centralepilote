@@ -116,4 +116,48 @@ cp_test::ok('saveEqLogic() filtre par panneau et non par liste blanche',
   strpos($v_js, 'v_att_to_save') === false
   && strpos($v_js, 'g_cp_nature_panels[v_type]') !== false);
 
+cp_test::suite('Widget : dérogation temporaire visible et annulable');
+
+$v_racine = dirname(__DIR__);
+$v_classe = file_get_contents($v_racine.'/core/class/centralepilote.class.php');
+
+// ----- 1. La fin de dérogation ne doit pas réapparaître dans la liste des triggers du
+//          widget : l'y supprimer retirerait l'échéance sans repasser en automatique.
+//          Les points de la regex tiennent lieu de $ et d'apostrophe.
+$v_debut = strpos($v_classe, 'public function toHtml_radiateur(');
+$v_fin   = strpos($v_classe, 'public function toHtml_mobile_radiateur(');
+cp_test::ok('toHtml_radiateur() est localisée', $v_debut !== false && $v_fin > $v_debut);
+$v_tohtml = substr($v_classe, $v_debut, $v_fin - $v_debut);
+cp_test::ok('la liste des triggers du widget exclut la fin de dérogation',
+  preg_match('/empty\(.v_trigger\[.derogation.\]\)/', $v_tohtml) === 1);
+cp_test::ok('la ligne de dérogation est alimentée par toHtml_radiateur()',
+  strpos($v_tohtml, '#derogation_text#') !== false
+  && strpos($v_tohtml, 'cpPilotageDerogationEnd()') !== false);
+
+// ----- 2. Les deux widgets doivent porter la ligne, le bouton et son action.
+foreach (array('dashboard', 'mobile') as $v_version) {
+  $v_tpl = file_get_contents($v_racine.'/core/template/'.$v_version.'/centralepilote-radiateur.template.html');
+  cp_test::ok($v_version.' : ligne et bouton de dérogation présents',
+    strpos($v_tpl, 'cp_derogation"') !== false
+    && strpos($v_tpl, 'cp_derogation_cancel') !== false
+    && strpos($v_tpl, '#derogation_text#') !== false);
+  // Le bouton exécute la commande 'auto' : c'est elle qui retire le trigger ET
+  // repasse en automatique. Une commande dédiée ne ferait que la moitié du travail.
+  cp_test::ok($v_version.' : le bouton de retour exécute la commande auto',
+    preg_match('/cp_derogation_cancel.{0,20}on\(.click.{0,400}cmd_auto_id/s', $v_tpl) === 1);
+  // Le libellé traduit contient une apostrophe (« Jusqu'à ... ») : le comparer dans une
+  // chaîne JavaScript refermait la chaîne et interrompait tout le script du widget.
+  cp_test::ok($v_version.' : le JS teste le drapeau, jamais le libellé traduit',
+    strpos($v_tpl, "'#derogation_text#'") === false
+    && strpos($v_tpl, "'#derogation_actif#'") !== false);
+}
+
+// ----- 3. Les libellés doivent être traduits sous la clé du fichier qui les émet,
+//          sinon la traduction est silencieusement ignorée.
+$v_i18n = json_decode(file_get_contents($v_racine.'/core/i18n/en_US.json'), true);
+$v_cle  = 'plugins/centralepilote/core/class/centralepilote.class.php';
+cp_test::ok('les libellés de la dérogation sont traduits dans la bonne section',
+  isset($v_i18n[$v_cle]['Jusqu\'à %s, puis automatique'])
+  && isset($v_i18n[$v_cle]['Revenir en automatique maintenant']));
+
 exit(cp_test::bilan());

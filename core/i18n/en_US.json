@@ -263,6 +263,8 @@
         "Ajouter" : "Add",
         "Annuler" : "Cancel",
         "Ensuite" : "Next",
+        "Jusqu'à %s, puis automatique" : "Until %s, then automatic",
+        "Revenir en automatique maintenant" : "Back to automatic now",
         "Choisir ..." : "Choose ...",
         "Choisir la programmation" : "Choose program",
         "Cible" : "Target",

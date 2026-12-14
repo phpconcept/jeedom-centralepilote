@@ -46,6 +46,7 @@
           <br>      
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_window_swap" style="#cmd_window_style#" ><i class="#icon_button_window#" style="font-size:16px;"></i></a>
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_delestage_exit" style="display:none; background-color: #2C941A!important; color: white!important;" title="#title_delestage_exit#"><i class="icon mdi-lock-clock" style="font-size:16px;"></i></a>
+          <a class="btn btn-sm btn-default tooltips cp_area_button cp_derogation_cancel" style="display:none; background-color: #E8821E!important; color: white!important;" title="#title_derogation_cancel#"><i class="fas fa-history" style="font-size:16px;"></i></a>
           <br>      
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_prog_select_open cp_button_prog" ><i class="#icon_button_prog# " style="font-size:16px;"></i></a>
           <br>      
@@ -72,6 +73,7 @@
             <div class="col-sm-12" style="text-align: left!important;">
               <span class="cp_button_prog_not_used" style="font-size:12px;display:none;"><i>#title_programme# : <span class="cp_programme_name">#programme_name#</span></i></span>
               <span class="cp_programme_next_mode" style="font-size:12px;display:none;"><i>#title_next_mode# #programme_next_mode# #title_a_min# #programme_next_time# #programme_next_jour#</i></span>
+              <span class="cp_derogation" style="font-size:12px;display:none;"><i>#derogation_text#</i></span>
             </div>
           </div>
         </div>
@@ -213,6 +215,17 @@
     }
     else {
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_programme_next_mode').show();
+    }
+
+    // ----- Dérogation temporaire : la ligne et le bouton de retour n'apparaissent
+    //       que s'il y en a une en cours.
+    if ('#derogation_actif#' != '1') {
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation').hide();
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').hide();
+    }
+    else {
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation').show();
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').show();
     }
     
     // ----- Show the icon depending on etat
@@ -498,6 +511,21 @@
         jeedom.cmd.execute({id: '#cmd_delestage_exit_id#'});
       }
     });
+
+    /**---------------------------------------------------------------------------
+     * Method : $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').on()
+     * Description : Met fin à la dérogation temporaire en cours. La commande 'auto'
+     *               retire le trigger de fin (execute() appelle d'abord
+     *               cpPilotageDerogationCancel()) et repasse en automatique : c'est
+     *               exactement ce qui se serait produit à l'échéance.
+     * ---------------------------------------------------------------------------
+     */
+    $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').on('click', function() {
+      if ('#cmd_auto_id#' != '') {
+        jeedom.cmd.execute({id: '#cmd_auto_id#'});
+      }
+    });
+
     
     /**---------------------------------------------------------------------------
      * Method : $('.eqLogic[data-eqLogic_uid=#uid#] .cp_window_swap').on()

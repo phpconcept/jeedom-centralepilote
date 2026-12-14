@@ -28,7 +28,7 @@ cp_build_class('
     if ($d) $l[$k]["derogation"] = 1;
     $this->conf["trigger_list"] = $l;
   }
-', array('cpPilotageTempChangeTo', 'cpPilotageDerogationCancel', 'cpEqClockTriggerTick'));
+', array('cpPilotageTempChangeTo', 'cpPilotageDerogationCancel', 'cpEqClockTriggerTick', 'cpPilotageDerogationEnd'));
 
 function eq(array $p_triggers = array()) {
   $e = new centralepilote();
@@ -101,5 +101,45 @@ $e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'auto', true),
               '2026-12-03-08-00' => trig('2026-12-03-08-00', 'horsgel')));
 $e->cpEqClockTriggerTick('2026-12-01-18-05');
 cp_test::eq('rien d\'échu -> tout est conservé', array('2026-12-01-20-00', '2026-12-03-08-00'), cles($e));
+
+cp_test::suite('cpPilotageDerogationEnd');
+$e = eq();
+cp_test::eq('aucun trigger -> pas de dérogation', 0, $e->cpPilotageDerogationEnd());
+
+$e = eq();
+$e->conf['trigger_list'] = 'pas un tableau';
+cp_test::eq('trigger_list corrompue -> pas de dérogation', 0, $e->cpPilotageDerogationEnd());
+
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'horsgel'),
+              '2026-12-03-08-00' => trig('2026-12-03-08-00', 'confort')));
+cp_test::eq('triggers ordinaires seuls -> pas de dérogation', 0, $e->cpPilotageDerogationEnd());
+
+$e = eq(array('2026-12-01-20-00' => trig('2026-12-01-20-00', 'auto', true)));
+cp_test::eq('dérogation seule -> échéance en heure locale',
+  mktime(20, 0, 0, 12, 1, 2026), $e->cpPilotageDerogationEnd());
+
+$e = eq(array('2026-12-01-18-30' => trig('2026-12-01-18-30', 'horsgel'),
+              '2026-12-01-20-00' => trig('2026-12-01-20-00', 'auto', true),
+              '2026-12-03-08-00' => trig('2026-12-03-08-00', 'confort')));
+cp_test::eq('mélangée à des triggers ordinaires -> seule la dérogation est retenue',
+  mktime(20, 0, 0, 12, 1, 2026), $e->cpPilotageDerogationEnd());
+
+$v_casse = trig('2026-12-01-20-00', 'auto', true);
+unset($v_casse['time']);
+$e = eq(array('2026-12-01-20-00' => $v_casse));
+cp_test::eq('dérogation sans date -> 0, sans erreur', 0, $e->cpPilotageDerogationEnd());
+
+$e = eq(array('x' => array('type'=>'trigger_time', 'mode'=>'auto', 'time'=>'2026-12-01', 'derogation'=>1)));
+cp_test::eq('date de dérogation mal formée -> 0, sans erreur', 0, $e->cpPilotageDerogationEnd());
+
+// ----- Cohérence avec la pose : la date du trigger est à la minute, donc
+//       l'échéance rendue est celle de cpProgDerogationEndTime() tronquée.
+$e = eq();
+$e->cpPilotageTempChangeTo('confort');
+cp_test::eq('après cpPilotageTempChangeTo(), l\'échéance est lisible',
+  $fin - ($fin % 60), $e->cpPilotageDerogationEnd());
+
+$e->cpPilotageDerogationCancel();
+cp_test::eq('après annulation, plus aucune échéance', 0, $e->cpPilotageDerogationEnd());
 
 exit(cp_test::bilan());

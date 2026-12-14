@@ -2223,27 +2223,28 @@ class centralepilote extends eqLogic {
       if (is_object($v_cmd)) {         
          $replace['#cmd_trigger_id#'] = $v_cmd->getId();
       }
-      if ($this->cpEqHasTrigger() > 0) {
-        $replace['#cmd_trigger_style#'] = "background-color: #4ABAF2!important; color: white!important;";
-        
-        $v_trigger_list = $this->cpGetConf('trigger_list');
-        $v_str = '';
+      // ----- Liste des triggers affichés. La fin de dérogation en est exclue : elle
+      //       a sa propre ligne et son propre bouton (cf. ARCHITECTURE.md §17), et
+      //       la supprimer ici retirerait l'échéance sans repasser en automatique.
+      $v_str = '';
+      $v_trigger_list = $this->cpGetConf('trigger_list');
+      if (is_array($v_trigger_list)) {
         foreach ($v_trigger_list as $v_trigger) {
-          if ($v_str != '') $v_str .='|';
           if (!is_array($v_trigger) || !isset($v_trigger['time']) || !isset($v_trigger['mode'])) {
+            continue;
+          }
+          if (!empty($v_trigger['derogation'])) {
             continue;
           }
           $it = explode('-', $v_trigger['time']);
           $v_time_formatted = $it[3].'h'.$it[4].' ('.$it[2].'/'.$it[1].'/'.$it[0].')';
-          $v_name = 
+          // ----- Le séparateur n'est ajouté qu'une fois le trigger retenu
+          if ($v_str != '') $v_str .='|';
           $v_str .= $v_trigger['type'].','.$v_trigger['time'].','.$v_time_formatted.','.$v_trigger['mode'].','.centralepilote::cpPilotageGetName($v_trigger['mode']);
         }
-        $replace['#cmd_trigger_list#'] = $v_str;
       }
-      else {
-        $replace['#cmd_trigger_style#'] = '';
-        $replace['#cmd_trigger_list#'] = "";
-      }
+      $replace['#cmd_trigger_list#'] = $v_str;
+      $replace['#cmd_trigger_style#'] = ($v_str != '' ? "background-color: #4ABAF2!important; color: white!important;" : '');
       
       $v_cmd = $this->getCmd(null, 'programme_select');
       if (is_object($v_cmd)) {         
@@ -2270,6 +2271,22 @@ class centralepilote extends eqLogic {
         $replace['#programme_next_mode#'] = centralepilote::cpModeGetName($v_next_mode);
         $replace['#programme_next_jour#'] = $v_next_jour;
         $replace['#programme_next_time#'] = $v_next_time;
+      }
+
+      // ----- Dérogation temporaire en cours : ligne d'information et bouton de retour.
+      //       Vide s'il n'y en a pas : le template masque alors les deux.
+      //       Le JS teste le drapeau et jamais le texte : un libellé traduit peut contenir
+      //       une apostrophe, qui refermerait la chaîne JavaScript (cf. ARCHITECTURE.md §17).
+      $replace['#derogation_text#'] = '';
+      $replace['#derogation_actif#'] = '0';
+      $v_derogation_end = $this->cpPilotageDerogationEnd();
+      if ($v_derogation_end > 0) {
+        $v_derogation_heure = date('G\\hi', $v_derogation_end);
+        if (date('Y-m-d', $v_derogation_end) != date('Y-m-d')) {
+          $v_derogation_heure .= date(' (d/m)', $v_derogation_end);
+        }
+        $replace['#derogation_text#'] = sprintf(__("Jusqu'à %s, puis automatique", __FILE__), $v_derogation_heure);
+        $replace['#derogation_actif#'] = '1';
       }
       
       // ----- Bypass mode
@@ -2358,6 +2375,7 @@ class centralepilote extends eqLogic {
       $replace['#title_missing_mode#'] = __("Faire un choix", __FILE__);
       $replace['#title_Choisir#'] = __("Choisir ...", __FILE__);
       $replace['#title_next_mode#'] = __("Ensuite", __FILE__);      
+      $replace['#title_derogation_cancel#'] = __("Revenir en automatique maintenant", __FILE__);
       
       if (!isset($replace['#width#'])) {
         $replace['#width#'] = '320px';
@@ -3998,6 +4016,40 @@ class centralepilote extends eqLogic {
       return($v_nb);
     }
     /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpPilotageDerogationEnd()
+     * Description :
+     *   Donne l'échéance de la dérogation temporaire en cours, s'il y en a une.
+     *   La dérogation est matérialisée par le trigger de retour en 'auto' portant
+     *   la marque 'derogation', posée par cpPilotageSetTriggerTime().
+     * Parameters : aucun
+     * Returned value : timestamp de la fin, ou 0 s'il n'y a pas de dérogation
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageDerogationEnd() {
+      $v_trigger_list = $this->cpGetConf('trigger_list');
+      if (!is_array($v_trigger_list)) {
+        return(0);
+      }
+
+      foreach ($v_trigger_list as $v_trigger) {
+        if (!is_array($v_trigger) || empty($v_trigger['derogation']) || !isset($v_trigger['time'])) {
+          continue;
+        }
+        // ----- Format de la date du trigger : 'Y-m-d-H-i'
+        $v_it = explode('-', $v_trigger['time']);
+        if (count($v_it) != 5) {
+          continue;
+        }
+        // ----- mktime() en heure locale, comme cpProgNextChangeTime()
+        return(mktime((int)$v_it[3], (int)$v_it[4], 0, (int)$v_it[1], (int)$v_it[2], (int)$v_it[0]));
+      }
+
+      return(0);
+    }
+    /* -------------------------------------------------------------------------*/
+
 
     /**---------------------------------------------------------------------------
      * Method : cpPilotageProgSelect()

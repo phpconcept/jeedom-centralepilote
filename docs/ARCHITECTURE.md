@@ -402,6 +402,7 @@ au test du §12.2.
 | 18 | `cpProgNextModeFromClockTick()` : quand le prochain changement tombe le même jour de la semaine mais la semaine suivante, le jour n'est pas renseigné. Le widget affiche alors l'heure comme si c'était aujourd'hui. | **Corrigé** (lot 4) |
 | 19 | Page de configuration : `saveEqLogic()` filtrait les attributs enregistrés d'après une liste codée en dur, à tenir à jour à la main. Un attribut absent de la liste n'était **jamais enregistré, sans aucun message** (`utils::a2o()` applique la configuration clé par clé, donc une clé absente garde sa valeur). C'était le cas du champ **Notes de la centrale**, affiché mais impossible à enregistrer. | **Corrigé** (lot 8, §15) |
 | 20 | Page de configuration : l'icône d'attente (`cp_panel_waiting`) n'était masquée qu'à la **dernière ligne** de `cp_equipement_display_init()`. Trois chemins laissaient donc la roue tourner indéfiniment, sans aucun message : une erreur JS dans une des trois fonctions d'initialisation, l'abandon au bout du compteur d'attente, et surtout **le compteur `g_cp_count_selector` jamais remis à zéro** — cumulatif sur toute la vie de la page, il finissait par faire partir en abandon immédiat toute nouvelle ouverture d'équipement. | **Corrigé** (lot 9, §16) |
+| 21 | Widget : la fin d'une dérogation temporaire apparaissait dans la liste des triggers (panneau réveil) comme un trigger ordinaire « Auto à 17h00 », et y était supprimable. La supprimer retirait l'échéance **sans repasser en automatique** : le radiateur restait en manuel pour une durée indéterminée. Par ailleurs, pendant une dérogation le pilotage ne vaut pas `auto`, donc la ligne « Ensuite … » disparaît : rien n'indiquait l'état dérogé ni son échéance. | **Corrigé** (lot 10, §17) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -745,6 +746,57 @@ Vérification : les 14 cas de `tests/test_js_display_init.php` sont verts sur la
 et 5 d'entre eux échouent sur la version d'avant le lot — les 9 autres, qui portent sur des
 comportements inchangés, restent verts. Les tests mesurent donc bien le correctif.
 
+### 13.18 Lot 10 (11/12/2026) : la dérogation temporaire visible dans le widget
+
+Les commandes `confort_temp` / `eco_temp` du lot 7 sont invisibles (`isVisible => 0`) et destinées
+aux scénarios et aux interrupteurs Zigbee. Une dérogation était donc déclenchée le plus souvent
+**hors du widget**, et celui-ci n'en montrait rien.
+
+**La ligne « Ensuite … » disparaît pendant une dérogation.** Elle n'est alimentée que si le
+pilotage vaut `auto`, or `cpPilotageTempChangeTo()` applique le mode comme une demande manuelle. Le
+widget affichait « Confort » comme s'il était permanent, sans aucune échéance. Il n'y avait donc
+rien à masquer : la nouvelle ligne occupe la place laissée vide.
+
+**Aucune commande nouvelle n'était nécessaire.** Le trigger de fin porte toujours le mode `auto`,
+et `execute()` appelle `cpPilotageDerogationCancel()` avant d'appliquer un mode. Le bouton de
+retour exécute donc la commande `auto` existante : le trigger disparaît et l'équipement repasse en
+automatique, exactement ce qui se serait produit à l'échéance. Ni migration, ni modification
+d'`execute()`.
+
+**Le trigger de fin était supprimable à la main.** La liste des triggers du widget parcourait
+`trigger_list` sans filtrer la marque `derogation`. Supprimer cette entrée retirait le retour prévu
+sans repasser en automatique, laissant l'équipement en manuel sans terme. Elle est désormais exclue
+de la liste, puisqu'elle a sa propre ligne et son propre bouton.
+
+Ajouts : `cpPilotageDerogationEnd()` (échéance en cours, ou 0), la substitution `#derogation_text#`,
+une ligne d'information et un bouton orange `cp_derogation_cancel` dans les deux widgets. Le libellé
+évite le mot « dérogation », propre au plugin : « Jusqu'à 17h, puis automatique ». Au passage, le
+séparateur `|` de la liste des triggers était ajouté **avant** le filtrage des entrées invalides, ce
+qui pouvait produire un séparateur en trop, et une affectation morte `$v_name =` a été retirée.
+
+Les zones en bénéficient sans rien de plus : `toHtml()` leur renvoie `toHtml_radiateur()`.
+
+**Limite connue.** `toHtml_mobile_radiateur()` contient une copie du bloc des triggers mais n'est
+plus appelée : son appel est commenté dans `toHtml()`, qui sert le template mobile depuis
+`toHtml_radiateur()`. Elle n'a pas été modifiée ; la remettre en service imposerait d'y reporter le
+filtrage.
+
+**Défaut corrigé avant livraison : l'apostrophe du libellé.** La première version comparait le
+libellé en JavaScript, `if ('#derogation_text#' == '')`. Une fois la substitution faite, cela
+donnait `if ('Jusqu'à 18h32, …' == '')` : l'apostrophe de « Jusqu'à » referme la chaîne, le script
+s'interrompt à cette ligne, et **aucun** `hide()` suivant ne s'exécute. Le widget affichait alors
+tous ses panneaux, dont « Pilotage Centralisé » et « Pilotage par Zone » sur un équipement qui
+n'était ni délesté ni rattaché à une zone. Un seul caractère produisait donc un symptôme sans
+ressemblance avec sa cause. Le script teste désormais un drapeau `#derogation_actif#` valant `0` ou
+`1`, et jamais le texte (§17.1).
+
+Vérification : 9 cas ajoutés à `test_derogation.php` et 10 contrôles à `test_statique.php`, ces
+derniers vérifiés négativement (7 des 8 contrôles d'origine échouent sur la version d'avant le lot,
+le huitième étant un simple repère de localisation). Les contrôles de présence ne voyaient pas le
+défaut d'apostrophe : la suite `test_js_widget.php` substitue les variables puis passe le script à
+`node --check`, et porte sa propre contre-épreuve. Le rendu lui-même se vérifie dans un navigateur,
+`toHtml()` ne produisant rien hors contexte web.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -786,12 +838,13 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_mode_code.php` | `cpModeGetFromCmd()` et `cpModeGetCodeFromName()` : priorité de `mode_code`, repli sur `etat`, équipement neuf, langue changée avec et sans `mode_code` | 4, 16 |
 | `test_triggers.php` | `cpEqClockTriggerTick()` : trigger échu, à venir, `time` absent, `mode` absent, type inconnu, valeur non tabulaire | C23 |
 | `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
-| `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire | lot 7 |
+| `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire ; `cpPilotageDerogationEnd()` : liste absente ou corrompue, triggers ordinaires seuls, dérogation seule ou mêlée à d'autres, date absente ou mal formée, cohérence avec la pose et l'annulation | lot 7, 21 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
-| `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`) | 5, 8, 9, 11, 12, 13, 14, 19, C21-C24 |
+| `test_js_widget.php` | Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.1 |
+| `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 102 tests répartis en 10 suites.
+Total : 124 tests répartis en 11 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
@@ -882,3 +935,50 @@ puisque rien ne le signale ni dans l'interface ni dans les logs.
 C'est la raison du `finally` plutôt qu'un `hide()` en fin de fonction, et la raison pour laquelle
 le compteur d'attente doit être remis à zéro à chaque ouverture et non seulement incrémenté
 (§13.17). Les sorties et la remise à zéro sont couvertes par `tests/test_js_display_init.php`.
+
+## 17. Widget : la dérogation temporaire
+
+Une dérogation est un mode appliqué comme une demande manuelle, plus un trigger de retour en `auto`
+à l'échéance, portant la marque `derogation` (§13.14). Ce n'est donc pas un mode de plus : aucun
+bouton ne lui correspond dans la rangée des modes, et le bouton allumé pendant une dérogation est
+celui du mode appliqué.
+
+Dans le widget :
+
+- `cpPilotageDerogationEnd()` donne l'échéance, ou 0. La date du trigger étant au format
+  `Y-m-d-H-i`, la précision est la minute.
+- `#derogation_text#` porte « Jusqu'à 17h, puis automatique », ou une chaîne vide. Le jour est
+  ajouté quand l'échéance n'est pas aujourd'hui, une dérogation pouvant courir jusqu'à 24 h.
+- La ligne `cp_derogation` et le bouton `cp_derogation_cancel` ne s'affichent que si cette chaîne
+  n'est pas vide.
+- Le bouton exécute la commande `auto`. **Ne pas lui substituer une commande d'annulation dédiée** :
+  `cpPilotageDerogationCancel()` seule retire le trigger sans changer le mode, et laisserait
+  l'équipement en manuel sans terme.
+- La fin de dérogation est exclue de la liste des triggers du panneau réveil, pour la même raison.
+
+Pendant un délestage, le JS retire tous les boutons de la zone sauf la sortie de délestage : le
+bouton de retour disparaît donc, ce qui est cohérent, `cpPilotageTempChangeTo()` refusant une
+dérogation sur un équipement délesté.
+
+Les contrôles sont dans `tests/test_statique.php`, suite « Widget : dérogation temporaire visible et
+annulable », et la lecture de l'échéance dans `tests/test_derogation.php`.
+
+### 17.1 Libellés traduits et JavaScript
+
+Les substitutions `#...#` sont faites par `str_replace()`, sans aucun échappement : la valeur est
+insérée telle quelle, dans du HTML comme dans du JavaScript. Un libellé traduit placé entre
+apostrophes dans le script devient donc dangereux dès qu'il contient une apostrophe, ce qui est
+courant en français.
+
+Le symptôme ne ressemble pas à la cause : le script s'arrête à la ligne fautive, donc tous les
+`hide()` qui suivent sont sautés et le widget affiche des panneaux sans rapport, comme s'il était
+délesté ou rattaché à une zone.
+
+**Règle : dans le script d'un widget, ne jamais comparer ni affecter un libellé traduit. Prévoir une
+substitution séparée portant un drapeau ou une valeur sûre, et réserver le texte au HTML**, où une
+apostrophe est inoffensive.
+
+Deux substitutions existantes sont exposées au même risque sans le déclencher aujourd'hui :
+`#programme_next_mode#`, un nom de mode traduit comparé dans le script, et `#title_missing_mode#`
+(« Faire un choix »), injecté par `.html()`. Il suffirait d'une traduction contenant une apostrophe
+pour les faire tomber.
