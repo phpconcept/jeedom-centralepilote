@@ -86,17 +86,31 @@ En utilisant le bouton en bas à gauche ![selection de la programmation](docs/im
 
 Le bouton illustré par une clé à mollette permet d'ouvrir la fenêtre de configuration des programmes afin soit de vérifier rapidement la nature du programme configuré, soit de modifier celui-ci.
 
-#### Création, suppression et visualisation des déclenchements unitaires programmés
+####Déclenchements unitaires programmés et Dérogation temporaire
 
-En utilisant le bouton en haut à gauche ![configuration trigger](docs/images/bouton_trigger.png), vous allez pouvoir créer des déclenchements unitaires programmés. Lorsqu'un déclencheur existe, le bouton devient bleu.
+En utilisant le bouton en haut à gauche ![configuration trigger](docs/images/bouton_trigger.png), vous allez pouvoir créer des déclenchements unitaires programmés ou une dérogation temporaire. 
 
-![Configuration trigger](docs/images/radiateur_show_trigger_1.png) ![Configuration trigger](docs/images/radiateur_show_trigger_2.png)
+![Configuration trigger](docs/images/radiateur_show_trigger_4.png)
 
-Un click sur le bouton bleu, permet de visualiser les programmations prévues, de les supprimer, ou d'en ajouter de nouvelles
+Lorsqu'un déclencheur existe, le bouton devient bleu.
 
-![Configuration trigger](docs/images/radiateur_show_trigger_3.png)
+![Configuration trigger](docs/images/radiateur_show_trigger_2.png)
+
+Vous pouvez aussi créer une dérogation temporaire pour une durée déterminée. A la fin de cette durée le mode de sortie sera appliqué.
+
+![Configuration trigger](docs/images/radiateur_show_trigger_5.png)
+
+Lorsqu'une dérogation temporaire existe, un bouton orange permet de l'intérrompre :
+
+![Configuration trigger](docs/images/radiateur_show_trigger_6.png)
+
+Un click sur le bouton bleu, permet de visualiser les programmations prévues, de les supprimer, ou d'en ajouter de nouvelles. Il visualise aussi l'éventuelle dérogation temporaire.
+
+![Configuration trigger](docs/images/radiateur_show_trigger_7.png)
 
 Notez que les déclenchements ne sont pas persistant (ou récurrent), ils sont automatiquement supprimés une fois la date passée.
+
+Si une dérogation temporaire est en court, mais qu'une programmation unitaire est déclenchée avant la fin de la dérogation, cette dernière est annulée au profit de la programmation unitaire. 
 
 #### Dérogation temporaire (boutons physiques, scénarios)
 
