@@ -86,7 +86,7 @@ En utilisant le bouton en bas à gauche ![selection de la programmation](docs/im
 
 Le bouton illustré par une clé à mollette permet d'ouvrir la fenêtre de configuration des programmes afin soit de vérifier rapidement la nature du programme configuré, soit de modifier celui-ci.
 
-####Déclenchements unitaires programmés et Dérogation temporaire
+#### Déclenchements unitaires programmés et Dérogation temporaire
 
 En utilisant le bouton en haut à gauche ![configuration trigger](docs/images/bouton_trigger.png), vous allez pouvoir créer des déclenchements unitaires programmés ou une dérogation temporaire. 
 
@@ -112,7 +112,7 @@ Notez que les déclenchements ne sont pas persistant (ou récurrent), ils sont a
 
 Si une dérogation temporaire est en court, mais qu'une programmation unitaire est déclenchée avant la fin de la dérogation, cette dernière est annulée au profit de la programmation unitaire. 
 
-#### Dérogation temporaire (boutons physiques, scénarios)
+#### Commandes (cachées) de dérogation temporaire (boutons physiques, scénarios)
 
 Deux commandes, « Confort temporaire » et « Eco temporaire », passent un radiateur ou une zone en
 confort ou en éco jusqu'au prochain changement de son programme, puis le remettent automatiquement
