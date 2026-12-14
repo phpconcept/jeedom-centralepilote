@@ -1989,6 +1989,25 @@ class centralepilote extends eqLogic {
     }
 
     /**---------------------------------------------------------------------------
+     * Method : cpWidgetText()
+     * Description :
+     *   Rend un libellé utilisable dans un widget, en HTML comme dans une chaîne
+     *   JavaScript. Les substitutions #...# sont faites par str_replace() sans aucun
+     *   échappement : une apostrophe dans un libellé traduit refermerait la chaîne
+     *   JavaScript et interromprait tout le script du widget (cf. ARCHITECTURE.md
+     *   §17.1). L'entité convient aux deux contextes, le navigateur l'affichant comme
+     *   une apostrophe aussi bien dans le HTML que via .html().
+     * Parameters :
+     *   $p_texte : le libellé, déjà traduit
+     * Returned value : le libellé, caractères de délimitation remplacés par leur entité
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpWidgetText($p_texte) {
+      return(str_replace(array('\\', "'", '"'), array('&#92;', '&#39;', '&quot;'), $p_texte));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpZoneCleanOrphans()
      * Description :
      *   Sort de leur zone les radiateurs dont la zone n'existe plus
@@ -2191,7 +2210,7 @@ class centralepilote extends eqLogic {
         if (is_object($v_cmd)) {         
            $replace['#cmd_'.$v_mode.'_id#'] = $v_cmd->getId();
            $replace['#cmd_'.$v_mode.'_logicalid#'] = $v_mode;
-           $replace['#cmd_'.$v_mode.'_name#'] = centralepilote::cpModeGetName($v_mode);
+           $replace['#cmd_'.$v_mode.'_name#'] = centralepilote::cpWidgetText(centralepilote::cpModeGetName($v_mode));
            $replace['#cmd_'.$v_mode.'_icon#'] = centralepilote::cpModeGetIconClass($v_mode);
            $replace['#cmd_'.$v_mode.'_large_icon#'] = centralepilote::cpModeGetLargeIconClass($v_mode);
            if ($this->cpGetConf('support_'.$v_mode) == 1) {
@@ -2210,7 +2229,7 @@ class centralepilote extends eqLogic {
       if (is_object($v_cmd)) {         
          $replace['#cmd_auto_id#'] = $v_cmd->getId();
          $replace['#cmd_auto_logicalid#'] = 'auto';
-         $replace['#cmd_auto_name#'] = __("Auto", __FILE__);
+         $replace['#cmd_auto_name#'] = centralepilote::cpWidgetText(__("Auto", __FILE__));
          $replace['#cmd_auto_icon#'] = 'far fa-clock';
          $replace['#cmd_auto_show#'] = 'show';
       }
@@ -2240,7 +2259,7 @@ class centralepilote extends eqLogic {
           $v_time_formatted = $it[3].'h'.$it[4].' ('.$it[2].'/'.$it[1].'/'.$it[0].')';
           // ----- Le séparateur n'est ajouté qu'une fois le trigger retenu
           if ($v_str != '') $v_str .='|';
-          $v_str .= $v_trigger['type'].','.$v_trigger['time'].','.$v_time_formatted.','.$v_trigger['mode'].','.centralepilote::cpPilotageGetName($v_trigger['mode']);
+          $v_str .= $v_trigger['type'].','.$v_trigger['time'].','.$v_time_formatted.','.$v_trigger['mode'].','.centralepilote::cpWidgetText(centralepilote::cpPilotageGetName($v_trigger['mode']));
         }
       }
       $replace['#cmd_trigger_list#'] = $v_str;
@@ -2262,13 +2281,13 @@ class centralepilote extends eqLogic {
         $replace['#list_programmation#'] = centralepilote::cpProgValueList();
         $v_prog_id = $this->cpGetConf('programme_id');
         $replace['#programme_id#'] = $v_prog_id;
-        $replace['#programme_name#'] = centralepilote::cpProgGetName($this->cpGetConf('programme_id'));
+        $replace['#programme_name#'] = centralepilote::cpWidgetText(centralepilote::cpProgGetName($this->cpGetConf('programme_id')));
         $v_next_mode = '';
         $v_next_jour = '';
         $v_next_time = '';
         $this->cpProgNextModeFromClockTick($v_prog_id, $v_next_mode, $v_next_jour, $v_next_time);
         centralepilote::log('debug', "Next mode  '".$v_next_mode."' '".$v_next_time."' ");
-        $replace['#programme_next_mode#'] = centralepilote::cpModeGetName($v_next_mode);
+        $replace['#programme_next_mode#'] = centralepilote::cpWidgetText(centralepilote::cpModeGetName($v_next_mode));
         $replace['#programme_next_jour#'] = $v_next_jour;
         $replace['#programme_next_time#'] = $v_next_time;
       }
@@ -2285,7 +2304,7 @@ class centralepilote extends eqLogic {
         if (date('Y-m-d', $v_derogation_end) != date('Y-m-d')) {
           $v_derogation_heure .= date(' (d/m)', $v_derogation_end);
         }
-        $replace['#derogation_text#'] = sprintf(__("Jusqu'à %s, puis automatique", __FILE__), $v_derogation_heure);
+        $replace['#derogation_text#'] = centralepilote::cpWidgetText(sprintf(__("Jusqu'à %s, puis automatique", __FILE__), $v_derogation_heure));
         $replace['#derogation_actif#'] = '1';
       }
       
@@ -2339,14 +2358,14 @@ class centralepilote extends eqLogic {
       $replace['#temperature_actuelle_id#'] = $this->cpEqGetTemperatureActuelleCmdId();
       
       // ----- Texte divers
-      $replace['#title_programme#'] = __("Auto", __FILE__);
-      $replace['#title_select_programmation#'] = __("Choisir la programmation", __FILE__);
-      $replace['#title_pilotage_zone#'] = __("Pilotage par Zone", __FILE__);
+      $replace['#title_programme#'] = centralepilote::cpWidgetText(__("Auto", __FILE__));
+      $replace['#title_select_programmation#'] = centralepilote::cpWidgetText(__("Choisir la programmation", __FILE__));
+      $replace['#title_pilotage_zone#'] = centralepilote::cpWidgetText(__("Pilotage par Zone", __FILE__));
       if (($this->cpGetConf('bypass_type') == 'delestage') && ($v_etat == 'off')) {
-        $replace['#title_delestage_centralise#'] = __("Délestage Centralisé", __FILE__);
+        $replace['#title_delestage_centralise#'] = centralepilote::cpWidgetText(__("Délestage Centralisé", __FILE__));
       }
       else {
-        $replace['#title_delestage_centralise#'] = __("Pilotage Centralisé", __FILE__);
+        $replace['#title_delestage_centralise#'] = centralepilote::cpWidgetText(__("Pilotage Centralisé", __FILE__));
       }
 
       // ----- Temporisation de fin de délestage : libellé et commande d'arrêt
@@ -2357,25 +2376,25 @@ class centralepilote extends eqLogic {
         if (count($v_parts) == 5) {
           $replace['#delestage_sortie_time#'] = $v_parts[3].':'.$v_parts[4];
         }
-        $replace['#title_delestage_centralise#'] = __("Fin de délestage à", __FILE__).' '.$replace['#delestage_sortie_time#'];
+        $replace['#title_delestage_centralise#'] = centralepilote::cpWidgetText(__("Fin de délestage à", __FILE__).' '.$replace['#delestage_sortie_time#']);
         if (is_object($v_cmd = $this->getCmd(null, 'delestage_exit'))) {
           $replace['#cmd_delestage_exit_id#'] = $v_cmd->getId();
         }
       }
-      $replace['#title_Retour#'] = __("Retour", __FILE__);
-      $replace['#title_Annuler#'] = __("Annuler", __FILE__);
-      $replace['#title_Valider#'] = __("Valider", __FILE__);
-      $replace['#title_Ajouter#'] = __("Ajouter", __FILE__);
-      $replace['#title_etat#'] = __("Etat", __FILE__);
-      $replace['#title_cible#'] = __("Cible", __FILE__);
-      $replace['#title_actuelle#'] = __("Actuelle", __FILE__);
-      $replace['#title_Mode#'] = __("Mode", __FILE__);
-      $replace['#title_a#'] = __("A", __FILE__);
-      $replace['#title_a_min#'] = __("à", __FILE__);
-      $replace['#title_missing_mode#'] = __("Faire un choix", __FILE__);
-      $replace['#title_Choisir#'] = __("Choisir ...", __FILE__);
-      $replace['#title_next_mode#'] = __("Ensuite", __FILE__);      
-      $replace['#title_derogation_cancel#'] = __("Revenir en automatique maintenant", __FILE__);
+      $replace['#title_Retour#'] = centralepilote::cpWidgetText(__("Retour", __FILE__));
+      $replace['#title_Annuler#'] = centralepilote::cpWidgetText(__("Annuler", __FILE__));
+      $replace['#title_Valider#'] = centralepilote::cpWidgetText(__("Valider", __FILE__));
+      $replace['#title_Ajouter#'] = centralepilote::cpWidgetText(__("Ajouter", __FILE__));
+      $replace['#title_etat#'] = centralepilote::cpWidgetText(__("Etat", __FILE__));
+      $replace['#title_cible#'] = centralepilote::cpWidgetText(__("Cible", __FILE__));
+      $replace['#title_actuelle#'] = centralepilote::cpWidgetText(__("Actuelle", __FILE__));
+      $replace['#title_Mode#'] = centralepilote::cpWidgetText(__("Mode", __FILE__));
+      $replace['#title_a#'] = centralepilote::cpWidgetText(__("A", __FILE__));
+      $replace['#title_a_min#'] = centralepilote::cpWidgetText(__("à", __FILE__));
+      $replace['#title_missing_mode#'] = centralepilote::cpWidgetText(__("Faire un choix", __FILE__));
+      $replace['#title_Choisir#'] = centralepilote::cpWidgetText(__("Choisir ...", __FILE__));
+      $replace['#title_next_mode#'] = centralepilote::cpWidgetText(__("Ensuite", __FILE__));      
+      $replace['#title_derogation_cancel#'] = centralepilote::cpWidgetText(__("Revenir en automatique maintenant", __FILE__));
       
       if (!isset($replace['#width#'])) {
         $replace['#width#'] = '320px';
@@ -2384,7 +2403,7 @@ class centralepilote extends eqLogic {
         $replace['#height#'] = '160px';       
       }
       $replace['#icon_button_trigger#'] = 'icon divers-circular114';       
-      $replace['#title_delestage_exit#'] = __("Forcer la sortie du délestage", __FILE__);
+      $replace['#title_delestage_exit#'] = centralepilote::cpWidgetText(__("Forcer la sortie du délestage", __FILE__));
       $replace['#icon_button_window#'] = 'icon jeedom-fenetre-ouverte';       
       $replace['#icon_button_prog#'] = 'icon divers-calendar2';    
       $replace['#icon_button_trash#'] = 'far fa-trash-alt';    
@@ -2393,7 +2412,7 @@ class centralepilote extends eqLogic {
       $replace['#icon_button_settings#'] = 'fas fa-wrench';    
       $replace['#icon_button_add#'] = 'fas fa-plus-circle';
       
-      $replace['#prog_modal_title#'] = __("Gestion des modèles de programmation", __FILE__);
+      $replace['#prog_modal_title#'] = centralepilote::cpWidgetText(__("Gestion des modèles de programmation", __FILE__));
       
       // postToHtml() : fait en fait le remplacement dans template + le cache du widget
       return $this->postToHtml($_version, template_replace($replace, getTemplate('core', $version, 'centralepilote-radiateur.template', __CLASS__)));  

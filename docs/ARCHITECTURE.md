@@ -797,6 +797,36 @@ défaut d'apostrophe : la suite `test_js_widget.php` substitue les variables pui
 `node --check`, et porte sa propre contre-épreuve. Le rendu lui-même se vérifie dans un navigateur,
 `toHtml()` ne produisant rien hors contexte web.
 
+### 13.19 Lot 11 (14/12/2026) : les libellés des widgets protégés à la source
+
+Prolongement du défaut rencontré au lot 10 : l'audit a montré que le problème dépassait de loin le
+libellé de la dérogation.
+
+**Méthode.** Chaque substitution reçoit tour à tour une valeur contenant une apostrophe, les autres
+une valeur neutre, et le script est passé à `node --check`. Le classement par origine, essayé
+d'abord, était faux : il ratait `#programme_next_mode#`, dont l'affectation réelle se trouve bien
+après son initialisation à vide. Un contrôle empirique vaut mieux qu'une lecture du code quand la
+question est « cette valeur atterrit-elle dans une chaîne ? ».
+
+**Résultat.** 18 substitutions du dashboard et 28 du mobile se trouvent à l'intérieur d'une chaîne
+JavaScript. La plupart sont des identifiants, des températures ou des valeurs techniques, mais
+treize portent du texte traduit : `#cmd_trigger_list#` (qui contient des noms de modes),
+`#programme_next_mode#`, `#title_missing_mode#`, `#title_Mode#`, `#title_a_min#`, `#title_Choisir#`
+et les sept `#cmd_*_name#`. Les widgets de la centrale sont indemnes, leur seule substitution dans
+une chaîne étant `#uid#`.
+
+**Choix.** Plutôt que de protéger ces treize, la règle retenue est uniforme : tout libellé affecté à
+une substitution de `toHtml_radiateur()` passe par `cpWidgetText()`, soit 27 affectations, plus le
+nom de mode concaténé dans la liste des triggers. Une règle sans exception se tient mieux qu'une
+liste à ré-auditer, et elle se vérifie automatiquement (§17.1).
+
+Vérification : 5 cas sur `cpWidgetText()` et 3 contrôles de la règle, éprouvés en neutralisant les
+enveloppes sur une copie — les 28 oublis sont alors tous listés.
+
+Laissé de côté sciemment : `#cmd_trigger_list#` sépare ses entrées par `,` et `|`, donc un nom de
+mode contenant une virgule casserait le découpage. Les modes étant définis par le plugin, le risque
+est théorique.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -841,10 +871,10 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire ; `cpPilotageDerogationEnd()` : liste absente ou corrompue, triggers ordinaires seuls, dérogation seule ou mêlée à d'autres, date absente ou mal formée, cohérence avec la pose et l'annulation | lot 7, 21 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
-| `test_js_widget.php` | Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.1 |
+| `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.1 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 126 tests répartis en 11 suites.
+Total : 134 tests répartis en 11 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
@@ -982,7 +1012,15 @@ délesté ou rattaché à une zone.
 substitution séparée portant un drapeau ou une valeur sûre, et réserver le texte au HTML**, où une
 apostrophe est inoffensive.
 
-Deux substitutions existantes sont exposées au même risque sans le déclencher aujourd'hui :
-`#programme_next_mode#`, un nom de mode traduit comparé dans le script, et `#title_missing_mode#`
-(« Faire un choix »), injecté par `.html()`. Il suffirait d'une traduction contenant une apostrophe
-pour les faire tomber.
+**La protection est posée à la source.** `cpWidgetText()` remplace `\`, `'` et `"` par leur entité
+HTML, et **tout libellé affecté à une substitution dans `toHtml_radiateur()` passe par elle**. Cette
+règle uniforme a été préférée à la liste des substitutions qui finissent dans une chaîne
+JavaScript : cette liste comptait treize entrées, imposait un audit à chaque ajout, et la moindre
+omission restait silencieuse jusqu'au prochain widget mort.
+
+L'entité convient aux deux contextes : dans le HTML le navigateur l'affiche comme une apostrophe, et
+dans une chaîne JavaScript elle ne contient aucun caractère de délimitation, `.html()` la restituant
+correctement. Sa limite est qu'un libellé injecté par `.text()` afficherait l'entité telle quelle —
+dégradation visible, mais sans commune mesure avec un script interrompu.
+
+`tests/test_js_widget.php` vérifie la règle sur le source et éprouve `cpWidgetText()` lui-même.

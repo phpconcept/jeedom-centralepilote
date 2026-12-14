@@ -8,6 +8,40 @@
  */
 require_once __DIR__.'/harness.php';
 
+cp_build_class('', array('cpWidgetText'));
+
+cp_test::suite('cpWidgetText');
+cp_test::eq('apostrophe remplacée par son entité',
+  'Jusqu&#39;à 8h40', centralepilote::cpWidgetText("Jusqu'à 8h40"));
+cp_test::eq('guillemet remplacé', 'il dit &quot;oui&quot;', centralepilote::cpWidgetText('il dit "oui"'));
+cp_test::eq('antislash remplacé', 'C:&#92;temp', centralepilote::cpWidgetText('C:\\temp'));
+cp_test::eq('texte ordinaire inchangé', 'Hors-Gel', centralepilote::cpWidgetText('Hors-Gel'));
+cp_test::eq('chaîne vide inchangée', '', centralepilote::cpWidgetText(''));
+
+// ----- Règle : tout libellé affecté à une substitution de toHtml_radiateur() passe par
+//       cpWidgetText(). Plus simple à tenir qu'une liste des substitutions qui finissent
+//       dans une chaîne JavaScript, et vérifiable à chaque ajout (cf. §17.1).
+cp_test::suite('Widgets : les libellés sont protégés à la source');
+$v_classe = file_get_contents(dirname(__DIR__).'/core/class/centralepilote.class.php');
+$v_d = strpos($v_classe, 'public function toHtml_radiateur(');
+$v_f = strpos($v_classe, 'public function toHtml_mobile_radiateur(');
+cp_test::ok('toHtml_radiateur() est localisée', $v_d !== false && $v_f > $v_d);
+$v_tohtml = substr($v_classe, $v_d, $v_f - $v_d);
+
+$v_oublis = array();
+foreach (explode("\n", $v_tohtml) as $v_l) {
+  if (preg_match('/^\s*\/\//', $v_l)) { continue; }
+  if (!preg_match('/\$replace\[[^\]]+\]\s*\.?=\s*(.+);\s*$/', $v_l, $v_m)) { continue; }
+  if (strpos($v_m[1], '__(') === false && strpos($v_m[1], 'GetName(') === false) { continue; }
+  if (strpos($v_m[1], 'cpWidgetText(') !== false) { continue; }
+  $v_oublis[] = trim($v_l);
+}
+cp_test::eq('aucun libellé affecté sans passer par cpWidgetText()', array(), $v_oublis);
+
+// Le nom de mode de la liste des triggers est concaténé, non affecté directement.
+cp_test::ok('le nom de mode de la liste des triggers est protégé',
+  strpos($v_tohtml, 'cpWidgetText(centralepilote::cpPilotageGetName(') !== false);
+
 cp_test::suite('Widgets : le script reste valide une fois les substitutions faites');
 
 $v_out = array(); $v_rc = 0;
