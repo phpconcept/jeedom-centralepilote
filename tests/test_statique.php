@@ -173,4 +173,25 @@ cp_test::ok('les libellés de la dérogation sont traduits dans la bonne section
   && isset($v_i18n[$v_cle]['Changer de mode jusqu\'à une heure donnée'])
   && isset($v_i18n[$v_cle]['Revenir en automatique maintenant']));
 
+cp_test::suite('Fragments ajax : aucun script rechargé');
+
+// ----- Un fragment rechargé en ajax ne doit charger ni plugin.template.js ni le JS du
+//       plugin : leurs écouteurs ne sont pas protégés contre un second chargement, et
+//       s'accumuleraient à chaque rechargement (§18). La page principale les charge.
+foreach (glob(dirname(__DIR__).'/desktop/modal/*.php') as $v_f) {
+  $v_src = file_get_contents($v_f);
+  cp_test::ok(basename($v_f).' : pas de plugin.template.js',
+    strpos($v_src, "'plugin.template'") === false);
+  cp_test::ok(basename($v_f).' : pas du JS principal du plugin',
+    preg_match("/include_file\s*\(\s*'desktop'\s*,\s*'centralepilote'\s*,\s*'js'/", $v_src) === 0);
+}
+
+// ----- Le champ de recherche doit rester dans la page principale : c'est le coeur qui
+//       le branche au chargement, et c'était la seule raison de recharger le script.
+$v_page = file_get_contents(dirname(__DIR__).'/desktop/php/centralepilote.php');
+cp_test::ok('le champ de recherche est dans la page principale',
+  strpos($v_page, 'in_searchEqlogic') !== false);
+cp_test::ok('le champ de recherche n\'est plus dans le fragment',
+  strpos(file_get_contents(dirname(__DIR__).'/desktop/modal/modal.device_list.php'), 'in_searchEqlogic') === false);
+
 exit(cp_test::bilan());

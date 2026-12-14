@@ -403,6 +403,7 @@ au test du §12.2.
 | 19 | Page de configuration : `saveEqLogic()` filtrait les attributs enregistrés d'après une liste codée en dur, à tenir à jour à la main. Un attribut absent de la liste n'était **jamais enregistré, sans aucun message** (`utils::a2o()` applique la configuration clé par clé, donc une clé absente garde sa valeur). C'était le cas du champ **Notes de la centrale**, affiché mais impossible à enregistrer. | **Corrigé** (lot 8, §15) |
 | 20 | Page de configuration : l'icône d'attente (`cp_panel_waiting`) n'était masquée qu'à la **dernière ligne** de `cp_equipement_display_init()`. Trois chemins laissaient donc la roue tourner indéfiniment, sans aucun message : une erreur JS dans une des trois fonctions d'initialisation, l'abandon au bout du compteur d'attente, et surtout **le compteur `g_cp_count_selector` jamais remis à zéro** — cumulatif sur toute la vie de la page, il finissait par faire partir en abandon immédiat toute nouvelle ouverture d'équipement. | **Corrigé** (lot 9, §16) |
 | 21 | Widget : la fin d'une dérogation temporaire apparaissait dans la liste des triggers (panneau réveil) comme un trigger ordinaire « Auto à 17h00 », et y était supprimable. La supprimer retirait l'échéance **sans repasser en automatique** : le radiateur restait en manuel pour une durée indéterminée. Par ailleurs, pendant une dérogation le pilotage ne vaut pas `auto`, donc la ligne « Ensuite … » disparaît : rien n'indiquait l'état dérogé ni son échéance. | **Corrigé** (lot 10, §17) |
+| 22 | La liste des équipements, fragment rechargé en ajax, se terminait par un `include_file()` de `plugin.template.js` et du JS du plugin, que la page principale charge déjà. Les écouteurs de `plugin.template.js` ne sont pas protégés contre un second chargement : chacun s'ajoutait, et un clic sur « Configuration » ouvrait autant de fenêtres superposées — **roue d'attente sans fin**. Présent dès l'ouverture de la page, qui appelle `refreshDeviceList()`, et aggravé à chaque retour à la liste. | **Corrigé** (lot 13, §18) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -874,6 +875,33 @@ Vérification : 14 cas ajoutés à `test_derogation.php`, dont deux refus (éch�
 retour inconnu) qui contrôlent aussi qu'aucun trigger existant n'a été détruit. Le chemin complet a
 été éprouvé en conditions réelles sur jeedom-dev, puis le parcours dans l'interface par l'utilisateur.
 
+### 13.21 Lot 13 (14/12/2026) : plus aucun script chargé par un fragment ajax
+
+Signalé par Vincent, qui avait identifié le même défaut dans son plugin `arubaiotmqtt`
+(D-2026-11-24-03) : les deux viennent du modèle openmqttgateway, qui a ce défaut.
+
+`desktop/modal/modal.device_list.php` se terminait par un `include_file()` de
+`desktop/js/centralepilote.js` et de `core/js/plugin.template.js`, que `desktop/php/centralepilote.php`
+charge déjà (lignes 330-331). Or ce fichier n'est pas une fenêtre modale malgré son emplacement :
+`refreshDeviceList()` l'injecte dans la page par `$('#device_list').load(…)`.
+
+Le détail qui rend le défaut immédiat : `refreshDeviceList()` est appelé **au chargement de la
+page**. Dès la première ouverture, `plugin.template.js` est donc chargé deux fois, et un clic sur
+« Configuration » ouvre deux fenêtres superposées. Chaque retour à la liste depuis la fiche d'un
+équipement (le bouton flèche porte `onClick="refreshDeviceList();"`) en ajoute une.
+
+Correctif : plus aucun include dans le fragment, et le champ `in_searchEqlogic` remonté dans la page
+principale — c'était la seule raison de ce second chargement, le cœur branchant la recherche au
+chargement de la page (§18).
+
+À ne pas confondre avec la roue d'attente du lot 9, qui était dans la **fiche** d'un équipement et
+venait du compteur d'attente cumulatif. Les deux coexistaient en 1.9.0, ce qui n'aidait pas au
+diagnostic.
+
+Vérification : 8 contrôles dans `test_statique.php`, dont 4 échouent sur la version d'avant le lot.
+Le reste se voit à l'écran : une seule fenêtre à l'ouverture de la configuration, recherche et clics
+sur les cartes inchangés.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -919,9 +947,9 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
-| `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
+| `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 148 tests répartis en 11 suites.
+Total : 156 tests répartis en 11 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
@@ -1093,3 +1121,32 @@ correctement. Sa limite est qu'un libellé injecté par `.text()` afficherait l'
 dégradation visible, mais sans commune mesure avec un script interrompu.
 
 `tests/test_js_widget.php` vérifie la règle sur le source et éprouve `cpWidgetText()` lui-même.
+
+## 18. Fragments rechargés en ajax
+
+La liste des équipements de la page du plugin est un fragment, `desktop/modal/modal.device_list.php`,
+injecté par `refreshDeviceList()` (`$('#device_list').load(…)`). Malgré son emplacement dans
+`desktop/modal/`, ce n'est pas une fenêtre modale.
+
+**Règle : un fragment rechargé en ajax ne doit charger aucun script.**
+
+`core/js/plugin.template.js` protège son objet par `if (!jeeFrontEnd.pluginTemplate)`, mais `init()`
+et surtout `document.getElementById('div_pageContainer').addEventListener('click', …)` sont en
+dehors de cette garde. Chaque chargement ajoute donc un écouteur de clic de plus sur le conteneur de
+page, et un clic sur « Configuration » (`data-action="gotoPluginConf"`) ouvre autant de fenêtres
+`jee_modal` superposées : l'attente ne se termine jamais.
+
+Le JS du plugin ne vaut pas mieux : `$("#cp_type").change(…)` n'est protégé par aucun `.off()`.
+
+Le champ `in_searchEqlogic` vit dans la page principale, et non dans le fragment : c'était la seule
+raison d'y charger le script, le cœur branchant la recherche au chargement de la page. Le filtrage
+porte malgré tout sur les cartes injectées ensuite, le cœur relisant le DOM à chaque frappe.
+
+Limite assumée : le mode d'affichage « en tableau » du cœur ne s'applique qu'aux cartes présentes au
+chargement de la page.
+
+`desktop/js/modal_programmation.js`, chargé par l'autre fragment, est sans danger : tous ses
+écouteurs sont posés en `.off('click').on('click', …)`, donc ils se remplacent au lieu de
+s'accumuler. C'est précisément la protection qui manque à `plugin.template.js`.
+
+Les contrôles sont dans `tests/test_statique.php`, suite « Fragments ajax : aucun script rechargé ».

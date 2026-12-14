@@ -272,6 +272,9 @@ Release v2.0.0 (en développement) :
   - La page de configuration du plugin pouvait rester bloquée sur la roue d'attente après
     plusieurs ouvertures d'équipements. Elle affiche désormais un message explicite si le
     chargement n'aboutit pas, au lieu de tourner indéfiniment.
+  - Le bouton « Configuration » de la page du plugin ouvrait plusieurs fenêtres superposées,
+    donnant une roue d'attente sans fin. Le défaut apparaissait dès l'ouverture de la page et
+    s'aggravait à chaque retour à la liste des équipements.
 
 Release v1.9.0 :
 - Nouveautés :
