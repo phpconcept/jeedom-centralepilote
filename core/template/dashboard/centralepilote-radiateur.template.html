@@ -46,8 +46,10 @@
           <br>      
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_window_swap" style="#cmd_window_style#" ><i class="#icon_button_window#" style="font-size:16px;"></i></a>
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_delestage_exit" style="display:none; background-color: #2C941A!important; color: white!important;" title="#title_delestage_exit#"><i class="icon mdi-lock-clock" style="font-size:16px;"></i></a>
-          <a class="btn btn-sm btn-default tooltips cp_area_button cp_derogation_cancel" style="display:none; background-color: #E8821E!important; color: white!important;" title="#title_derogation_cancel#"><i class="fas fa-history" style="font-size:16px;"></i></a>
           <br>      
+          <div class="cp_area_button cp_derogation_box" style="display:none;">
+            <a class="btn btn-sm btn-default tooltips cp_derogation_cancel" style="background-color: #E8821E!important; color: white!important;" title="#title_derogation_cancel#"><i class="fas fa-history" style="font-size:16px;"></i></a>
+          </div>
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_prog_select_open cp_button_prog" ><i class="#icon_button_prog# " style="font-size:16px;"></i></a>
           <br>      
         </div>
@@ -221,11 +223,11 @@
     //       que s'il y en a une en cours.
     if ('#derogation_actif#' != '1') {
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation').hide();
-      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').hide();
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_box').hide();
     }
     else {
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation').show();
-      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').show();
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_box').show();
     }
     
     // ----- Show the icon depending on etat

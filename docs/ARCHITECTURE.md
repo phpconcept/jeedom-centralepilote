@@ -844,7 +844,7 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_js_widget.php` | Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.1 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 124 tests répartis en 11 suites.
+Total : 126 tests répartis en 11 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
@@ -955,6 +955,10 @@ Dans le widget :
   `cpPilotageDerogationCancel()` seule retire le trigger sans changer le mode, et laisserait
   l'équipement en manuel sans terme.
 - La fin de dérogation est exclue de la liste des triggers du panneau réveil, pour la même raison.
+- Le bouton vit dans un conteneur `cp_derogation_box` de type bloc, et c'est ce conteneur que le
+  script affiche ou masque. Il donne au bouton sa propre ligne dans la colonne, et ne laisse aucune
+  place vide en l'absence de dérogation. `cp_delestage_exit`, lui, partage sa ligne avec le bouton
+  fenêtre : ajouté de la même façon, le bouton de retour se serait retrouvé à côté de celui-ci.
 
 Pendant un délestage, le JS retire tous les boutons de la zone sauf la sortie de délestage : le
 bouton de retour disparaît donc, ce qui est cohérent, `cpPilotageTempChangeTo()` refusant une

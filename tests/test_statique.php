@@ -147,6 +147,12 @@ foreach (array('dashboard', 'mobile') as $v_version) {
     preg_match('/cp_derogation_cancel.{0,20}on\(.click.{0,400}cmd_auto_id/s', $v_tpl) === 1);
   // Le libellé traduit contient une apostrophe (« Jusqu'à ... ») : le comparer dans une
   // chaîne JavaScript refermait la chaîne et interrompait tout le script du widget.
+  // Le bouton vit dans un conteneur de type bloc : c'est lui qui lui donne sa propre
+  // ligne dans la colonne, et qui ne laisse aucune trace quand il est masqué.
+  cp_test::ok($v_version.' : le bouton de retour occupe sa propre ligne',
+    preg_match('/<div class="cp_area_button cp_derogation_box" style="display:none;">\\s*<a [^>]*cp_derogation_cancel/s', $v_tpl) === 1
+    && strpos($v_tpl, "cp_derogation_box').show()") !== false
+    && strpos($v_tpl, "cp_derogation_cancel').show()") === false);
   cp_test::ok($v_version.' : le JS teste le drapeau, jamais le libellé traduit',
     strpos($v_tpl, "'#derogation_text#'") === false
     && strpos($v_tpl, "'#derogation_actif#'") !== false);
