@@ -258,7 +258,7 @@ De plus, à partir du moment où le délestage n'est plus actif, il est possible
 
 ### Change Logs
 
-Release v2.0.0 (en développement) :
+Release v2.0.0-beta :
 - Nouveautés :
   - Dérogation temporaire : nouvelles commandes « Confort temporaire » et « Eco
     temporaire ». Le radiateur ou la zone passe dans ce mode jusqu'au prochain

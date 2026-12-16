@@ -924,6 +924,19 @@ de mode en ovales.
 Les schémas de câblage `desktop/images/fp_*.png` gardent l'ancien bleu : ce sont des illustrations,
 pas des icônes, et ils ont leurs propres dimensions.
 
+### 13.23 Lot 15 (16/12/2026) : version 2.0.0-beta
+
+`CP_VERSION` et `plugin_info/info.json` passent ensemble à `2.0.0-beta`.
+
+`version_compare('2.0.0-beta', '2.0.0', '<')` est vrai, comme l'était `2.0.0-dev` : la migration
+`centralepilote_update_v_2_0_0()` continue donc de se rejouer à chaque mise à jour, et son
+idempotence reste nécessaire jusqu'à la publication de `2.0.0` sans suffixe. Une box déjà en
+`2.0.0-dev` voit bien une mise à jour, `version_compare('2.0.0-dev', '2.0.0-beta', '<')` étant vrai
+lui aussi.
+
+`info.json` est en CRLF, comme `install.php` (§13.14) : y modifier la version se fait octet à octet,
+sous peine de convertir tout le fichier en LF.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
