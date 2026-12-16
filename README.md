@@ -279,6 +279,8 @@ Release v2.0.0 (en développement) :
   - Si un changement programmé tombe pendant une dérogation, il s'applique et met fin à
     celle-ci : avec une dérogation jusqu'à 13h30 et une programmation à 13h15, c'est la
     programmation qui l'emporte.
+  - Icônes du plugin, du radiateur et de la zone passées au bleu de la palette Jeedom,
+    au format carré 256x256. Les dessins sont inchangés.
 
 - Bug corrections :
   - Les notes de l'équipement « centrale » ne pouvaient pas être enregistrées : le champ

@@ -902,6 +902,28 @@ Vérification : 8 contrôles dans `test_statique.php`, dont 4 échouent sur la v
 Le reste se voit à l'écran : une seule fenêtre à l'ouverture de la configuration, recherche et clics
 sur les cartes inchangés.
 
+### 13.22 Lot 14 (16/12/2026) : icônes recolorées et remises au format
+
+Les icônes étaient en `#3F48CC` (le bleu par défaut de Paint) et faisaient **309x348**, ni
+carrées ni à une taille standard : Jeedom les affiche dans un cadre carré, donc déformées ou
+recadrées sans contrôle. Elles pesaient 20 à 23 Ko pour un aplat et du blanc.
+
+**Convention retenue : 256x256, `#039BE5`** (Material Light Blue 600, celui d'`arubaiotmqtt`),
+PNG en palette, quelques kilo-octets.
+
+Les dessins sont inchangés, seule la couleur l'est. La recolorisation est sélective : les pixels
+situés sur l'axe `#3F48CC → blanc` (le fond et son anticrénelage) sont remis sur l'axe de la
+nouvelle couleur, les bleus sombres sont réalignés sur la nouvelle teinte à saturation constante,
+et le rouge et le vert des pictos de mode sont laissés intacts — un décalage de teinte global les
+aurait abîmés.
+
+Le passage au carré ne déforme rien : un fond carré arrondi est reconstruit à la nouvelle couleur,
+le dessin y est posé à ses proportions d'origine. Étirer de 309 à 348 aurait transformé les cercles
+de mode en ovales.
+
+Les schémas de câblage `desktop/images/fp_*.png` gardent l'ancien bleu : ce sont des illustrations,
+pas des icônes, et ils ont leurs propres dimensions.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
