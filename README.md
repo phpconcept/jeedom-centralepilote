@@ -86,17 +86,50 @@ En utilisant le bouton en bas à gauche ![selection de la programmation](docs/im
 
 Le bouton illustré par une clé à mollette permet d'ouvrir la fenêtre de configuration des programmes afin soit de vérifier rapidement la nature du programme configuré, soit de modifier celui-ci.
 
-#### Création, suppression et visualisation des déclenchements unitaires programmés
+#### Déclenchements unitaires programmés et Dérogation temporaire
 
-En utilisant le bouton en haut à gauche ![configuration trigger](docs/images/bouton_trigger.png), vous allez pouvoir créer des déclenchements unitaires programmés. Lorsqu'un déclencheur existe, le bouton devient bleu.
+En utilisant le bouton en haut à gauche ![configuration trigger](docs/images/bouton_trigger.png), vous allez pouvoir créer des déclenchements unitaires programmés ou une dérogation temporaire. 
 
-![Configuration trigger](docs/images/radiateur_show_trigger_1.png) ![Configuration trigger](docs/images/radiateur_show_trigger_2.png)
+![Configuration trigger](docs/images/radiateur_show_trigger_4.png)
 
-Un click sur le bouton bleu, permet de visualiser les programmations prévues, de les supprimer, ou d'en ajouter de nouvelles
+Lorsqu'un déclencheur existe, le bouton devient bleu.
 
-![Configuration trigger](docs/images/radiateur_show_trigger_3.png)
+![Configuration trigger](docs/images/radiateur_show_trigger_2.png)
+
+Vous pouvez aussi créer une dérogation temporaire pour une durée déterminée. A la fin de cette durée le mode de sortie sera appliqué.
+
+![Configuration trigger](docs/images/radiateur_show_trigger_5.png)
+
+Lorsqu'une dérogation temporaire existe, un bouton orange permet de l'intérrompre :
+
+![Configuration trigger](docs/images/radiateur_show_trigger_6.png)
+
+Un click sur le bouton bleu, permet de visualiser les programmations prévues, de les supprimer, ou d'en ajouter de nouvelles. Il visualise aussi l'éventuelle dérogation temporaire.
+
+![Configuration trigger](docs/images/radiateur_show_trigger_7.png)
 
 Notez que les déclenchements ne sont pas persistant (ou récurrent), ils sont automatiquement supprimés une fois la date passée.
+
+Si une dérogation temporaire est en court, mais qu'une programmation unitaire est déclenchée avant la fin de la dérogation, cette dernière est annulée au profit de la programmation unitaire. 
+
+#### Commandes (cachées) de dérogation temporaire (boutons physiques, scénarios)
+
+Deux commandes, « Confort temporaire » et « Eco temporaire », passent un radiateur ou une zone en
+confort ou en éco jusqu'au prochain changement de son programme, puis le remettent automatiquement
+en mode auto. Elles sont pensées pour un bouton physique (interrupteur Zigbee, par exemple) que
+n'importe qui peut utiliser : « j'ai froid maintenant », et la programmation reprend d'elle-même.
+
+- La fin est au prochain changement de mode du programme, mais jamais moins d'une heure ni plus de
+  24 heures après l'appui.
+- La fin prévue apparaît comme un déclenchement programmé (bouton bleu du widget).
+- Toute autre commande (un autre mode, Auto, un déclenchement programmé qui arrive) annule la
+  dérogation. Un nouvel appui la remplace.
+- La dérogation est refusée pendant un délestage, et sur un radiateur qui appartient à une zone :
+  c'est alors la zone qu'il faut piloter.
+
+Ces commandes sont masquées sur le widget. Exemple de scénario pour un interrupteur à 4 boutons :
+déclencheur sur la commande du bouton, puis « Confort temporaire » pour `1_single`, « Eco
+temporaire » pour `2_single`, « Auto » pour `3_single`, « HorsGel » pour `4_single`.
 
 #### Mode fenêtre ouverte
 
@@ -224,6 +257,40 @@ De plus, à partir du moment où le délestage n'est plus actif, il est possible
 ## Aspects Techniques
 
 ### Change Logs
+
+Release v2.0.0-beta :
+- Nouveautés :
+  - Dérogation temporaire : nouvelles commandes « Confort temporaire » et « Eco
+    temporaire ». Le radiateur ou la zone passe dans ce mode jusqu'au prochain
+    changement de son programme (au moins une heure, au plus 24 heures), puis revient
+    en mode auto. Idéal pour un bouton physique utilisé par toute la maison. Voir la
+    section « Dérogation temporaire ».
+  - Le widget affiche la dérogation en cours (« Jusqu'à 17h30, puis Auto ») et un bouton
+    permet d'y mettre fin tout de suite. Jusqu'ici, une dérogation posée par un scénario
+    ou par un bouton physique n'était signalée nulle part.
+  - Une dérogation peut maintenant se poser depuis le widget, par le bouton horloge :
+    on choisit le mode, l'heure de fin et le mode à appliquer ensuite. L'heure proposée
+    par défaut est celle du prochain changement du programme.
+  - Le mode de retour n'est plus forcément « Auto ». On peut demander « Confort jusqu'à
+    18h, puis Hors-Gel » avant de partir pour la soirée.
+  - Le panneau de l'horloge réunit les deux formes : « À telle heure » pour un changement
+    programmé, « Jusqu'à telle heure » pour une dérogation. La dérogation en cours
+    apparaît en tête de la liste, et peut y être terminée.
+  - Si un changement programmé tombe pendant une dérogation, il s'applique et met fin à
+    celle-ci : avec une dérogation jusqu'à 13h30 et une programmation à 13h15, c'est la
+    programmation qui l'emporte.
+  - Icônes du plugin, du radiateur et de la zone passées au bleu de la palette Jeedom,
+    au format carré 256x256. Les dessins sont inchangés.
+
+- Bug corrections :
+  - Les notes de l'équipement « centrale » ne pouvaient pas être enregistrées : le champ
+    était affiché mais son contenu était perdu à la sauvegarde, sans message.
+  - La page de configuration du plugin pouvait rester bloquée sur la roue d'attente après
+    plusieurs ouvertures d'équipements. Elle affiche désormais un message explicite si le
+    chargement n'aboutit pas, au lieu de tourner indéfiniment.
+  - Le bouton « Configuration » de la page du plugin ouvrait plusieurs fenêtres superposées,
+    donnant une roue d'attente sans fin. Le défaut apparaissait dès l'ouverture de la page et
+    s'aggravait à chaque retour à la liste des équipements.
 
 Release v1.9.0 :
 - Nouveautés :

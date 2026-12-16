@@ -61,11 +61,34 @@ function centralepilote_update() {
   if (version_compare($v_version, '1.8.5', '<')) centralepilote_update_v_1_8_5($v_version);
 
   if (version_compare($v_version, '1.9.0', '<')) centralepilote_update_v_1_9_0($v_version);
+
+  if (version_compare($v_version, '2.0.0', '<')) centralepilote_update_v_2_0_0($v_version);
     
   // ----- Save current version
   config::save('version', CP_VERSION, 'centralepilote');
 
   log::add('centralepilote', 'info', "Finished update of plugin 'centralepilote' to ".CP_VERSION);  
+}
+
+function centralepilote_update_v_2_0_0($v_from_version='') {
+
+  log::add('centralepilote', 'info', "Update devices to version 2.0.0 of plugin 'centralepilote'");
+
+  // ----- Ajout des commandes de dérogation temporaire sur les radiateurs et zones.
+  //       Idempotent : rejouée tant que la version publiée est inférieure à 2.0.0.
+  foreach (eqLogic::byType('centralepilote') as $v_eq) {
+    if (!$v_eq->cpIsType(array('radiateur','zone'))) {
+      continue;
+    }
+    if (!is_object($v_eq->getCmd(null, 'confort_temp'))) {
+      centralepilotelog::log('debug', "Equipement '".$v_eq->getName()."' : Add missing cmd 'confort_temp'");
+      $v_eq->cpCmdCreate('confort_temp', ['name'=>'Confort temporaire', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'icon'=>centralepilote::cpModeGetIconClass('confort')]);
+    }
+    if (!is_object($v_eq->getCmd(null, 'eco_temp'))) {
+      centralepilotelog::log('debug', "Equipement '".$v_eq->getName()."' : Add missing cmd 'eco_temp'");
+      $v_eq->cpCmdCreate('eco_temp', ['name'=>'Eco temporaire', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'icon'=>centralepilote::cpModeGetIconClass('eco')]);
+    }
+  }
 }
 
 function centralepilote_update_v_1_9_0($v_from_version='') {

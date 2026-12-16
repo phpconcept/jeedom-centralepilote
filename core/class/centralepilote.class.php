@@ -70,6 +70,10 @@ class centralepilote extends eqLogic {
     */
     var $_pre_save_cache;
 
+    // ----- Dérogation temporaire : bornes de sa durée, en secondes
+    const CP_DEROGATION_DUREE_MIN = 3600;
+    const CP_DEROGATION_DUREE_MAX = 86400;
+
     /*     * ***********************Methode static*************************** */
 
     /*
@@ -985,11 +989,12 @@ class centralepilote extends eqLogic {
      * Returned value : 
      * ---------------------------------------------------------------------------
      */
-    public static function cpProgNextModeFromClockTick($p_id, &$p_next_mode, &$p_next_jour, &$p_next_time, $p_jour='', $p_heure='', $p_minute='') {
+    public static function cpProgNextModeFromClockTick($p_id, &$p_next_mode, &$p_next_jour, &$p_next_time, $p_jour='', $p_heure='', $p_minute='', &$p_next_delta=null) {
       // TBC : conifgurable defautl value ?
       $p_next_mode = '';
       $p_next_jour = '';
       $p_next_time = '';
+      $p_next_delta = null;
       $v_jour_nom = [1=>'lundi',2=>'mardi',3=>'mercredi',4=>'jeudi',5=>'vendredi',6=>'samedi',7=>'dimanche'];
       $v_jour_index = ['lundi'=>1,'mardi'=>2,'mercredi'=>3,'jeudi'=>4,'vendredi'=>5,'samedi'=>6,'dimanche'=>7];
 
@@ -1005,6 +1010,9 @@ class centralepilote extends eqLogic {
         $p_minute = date("i");  // de 00 à 59
       }
       
+      // ----- Mémorise la minute, avant son arrondi au créneau en mode demi-heure
+      $v_minute_ref = intval($p_minute);
+
       $v_prog = centralepilote::cpProgLoad($p_id);
       if (!is_array($v_prog)) {
         centralepilote::log('debug', "cpProgNextModeFromClockTick() : Unknown programme id '".$p_id."'.");
@@ -1075,6 +1083,9 @@ class centralepilote extends eqLogic {
             $p_next_jour = $i_nom_jour;
           }
           $p_next_time = $i_heure.'h'.(($i_minute == 30) ? '30' : '');
+          // ----- Délai en minutes depuis l'heure demandée : i créneaux depuis le début du créneau courant
+          $v_pas_minutes = ($v_mode_demiheure ? 30 : 60);
+          $p_next_delta = $i * $v_pas_minutes - ($v_minute_ref % $v_pas_minutes);
           centralepilote::log('debug', "cpProgNextModeFromClockTick() : Next mode :'".$p_next_mode."', jour :'".$p_next_jour."', time :'".$p_next_time."'.");
           return(true);
         }
@@ -1083,6 +1094,74 @@ class centralepilote extends eqLogic {
       // ----- Semaine entière dans le même mode : pas de prochain changement
       centralepilote::log('debug', "cpProgNextModeFromClockTick() : Full week with same mode.");
       return(false);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgNextChangeTime()
+     * Description :
+     *   Retourne l'heure du prochain changement de mode du programme, à partir
+     *   de l'heure $p_now. Deux créneaux consécutifs dans le même mode ne sont
+     *   pas un changement.
+     *   Le calcul est fait en heure locale par mktime(), qui normalise les
+     *   minutes qui débordent : le résultat reste juste aux changements d'heure.
+     * Parameters :
+     *   $p_id : id du programme
+     *   $p_now : timestamp Unix de référence (time() si 0)
+     * Returned value : timestamp Unix du prochain changement, ou false s'il n'y
+     *   en a pas (programme inconnu ou incomplet, semaine entière dans le même mode)
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgNextChangeTime($p_id, $p_now=0) {
+      if ($p_now == 0) {
+        $p_now = time();
+      }
+      $v_jour_nom = [1=>'lundi',2=>'mardi',3=>'mercredi',4=>'jeudi',5=>'vendredi',6=>'samedi',7=>'dimanche'];
+
+      $v_mode = '';
+      $v_jour = '';
+      $v_time = '';
+      $v_delta = null;
+      $v_found = centralepilote::cpProgNextModeFromClockTick($p_id, $v_mode, $v_jour, $v_time,
+                                                              $v_jour_nom[date('N', $p_now)], date('G', $p_now), date('i', $p_now),
+                                                              $v_delta);
+      if (!$v_found || ($v_delta === null)) {
+        return(false);
+      }
+
+      return(mktime(intval(date('G', $p_now)), intval(date('i', $p_now)) + $v_delta, 0,
+                    intval(date('n', $p_now)), intval(date('j', $p_now)), intval(date('Y', $p_now))));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgDerogationEndTime()
+     * Description :
+     *   Heure de fin d'une dérogation temporaire : le prochain changement de
+     *   mode du programme, ramené entre $p_now + CP_DEROGATION_DUREE_MIN et
+     *   $p_now + CP_DEROGATION_DUREE_MAX. Sans changement de mode à venir, la
+     *   durée maximale s'applique.
+     * Parameters :
+     *   $p_id : id du programme
+     *   $p_now : timestamp Unix de référence (time() si 0)
+     * Returned value : timestamp Unix de fin de la dérogation
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgDerogationEndTime($p_id, $p_now=0) {
+      if ($p_now == 0) {
+        $p_now = time();
+      }
+      $v_min = $p_now + centralepilote::CP_DEROGATION_DUREE_MIN;
+      $v_max = $p_now + centralepilote::CP_DEROGATION_DUREE_MAX;
+
+      // ----- Pas de changement de mode à venir : durée maximale
+      $v_end = centralepilote::cpProgNextChangeTime($p_id, $p_now);
+      if ($v_end === false) {
+        centralepilote::log('debug', "cpProgDerogationEndTime() : pas de changement de mode à venir pour le programme '".$p_id."', durée maximale appliquée.");
+        return($v_max);
+      }
+
+      return(min(max($v_end, $v_min), $v_max));
     }
     /* -------------------------------------------------------------------------*/
 
@@ -1323,6 +1402,10 @@ class centralepilote extends eqLogic {
         $this->cpCmdCreate('window_status', ['name'=>'Window Status', 'type'=>'info', 'subtype'=>'string', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++]);
 
         $this->cpCmdCreate('delestage_exit', ['name'=>'Fin Temporisation Delestage', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++, 'icon'=>'icon jeedom-sanslimite']);
+
+        // ----- Dérogation temporaire : destinées aux scénarios et aux boutons, masquées par défaut
+        $this->cpCmdCreate('confort_temp', ['name'=>'Confort temporaire', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++, 'icon'=>centralepilote::cpModeGetIconClass('confort')]);
+        $this->cpCmdCreate('eco_temp', ['name'=>'Eco temporaire', 'type'=>'action', 'subtype'=>'other', 'isHistorized'=>0, 'isVisible'=>0, 'order'=>$v_cmd_order++, 'icon'=>centralepilote::cpModeGetIconClass('eco')]);
         
         // ----- Update value list for the command 'programme_select' which is of subtype 'select'
         $this->cpCmdProgrammeSelectUpdate(centralepilote::cpProgValueList());
@@ -1906,6 +1989,25 @@ class centralepilote extends eqLogic {
     }
 
     /**---------------------------------------------------------------------------
+     * Method : cpWidgetText()
+     * Description :
+     *   Rend un libellé utilisable dans un widget, en HTML comme dans une chaîne
+     *   JavaScript. Les substitutions #...# sont faites par str_replace() sans aucun
+     *   échappement : une apostrophe dans un libellé traduit refermerait la chaîne
+     *   JavaScript et interromprait tout le script du widget (cf. ARCHITECTURE.md
+     *   §17.1). L'entité convient aux deux contextes, le navigateur l'affichant comme
+     *   une apostrophe aussi bien dans le HTML que via .html().
+     * Parameters :
+     *   $p_texte : le libellé, déjà traduit
+     * Returned value : le libellé, caractères de délimitation remplacés par leur entité
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpWidgetText($p_texte) {
+      return(str_replace(array('\\', "'", '"'), array('&#92;', '&#39;', '&quot;'), $p_texte));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpZoneCleanOrphans()
      * Description :
      *   Sort de leur zone les radiateurs dont la zone n'existe plus
@@ -2108,7 +2210,7 @@ class centralepilote extends eqLogic {
         if (is_object($v_cmd)) {         
            $replace['#cmd_'.$v_mode.'_id#'] = $v_cmd->getId();
            $replace['#cmd_'.$v_mode.'_logicalid#'] = $v_mode;
-           $replace['#cmd_'.$v_mode.'_name#'] = centralepilote::cpModeGetName($v_mode);
+           $replace['#cmd_'.$v_mode.'_name#'] = centralepilote::cpWidgetText(centralepilote::cpModeGetName($v_mode));
            $replace['#cmd_'.$v_mode.'_icon#'] = centralepilote::cpModeGetIconClass($v_mode);
            $replace['#cmd_'.$v_mode.'_large_icon#'] = centralepilote::cpModeGetLargeIconClass($v_mode);
            if ($this->cpGetConf('support_'.$v_mode) == 1) {
@@ -2127,7 +2229,7 @@ class centralepilote extends eqLogic {
       if (is_object($v_cmd)) {         
          $replace['#cmd_auto_id#'] = $v_cmd->getId();
          $replace['#cmd_auto_logicalid#'] = 'auto';
-         $replace['#cmd_auto_name#'] = __("Auto", __FILE__);
+         $replace['#cmd_auto_name#'] = centralepilote::cpWidgetText(__("Auto", __FILE__));
          $replace['#cmd_auto_icon#'] = 'far fa-clock';
          $replace['#cmd_auto_show#'] = 'show';
       }
@@ -2140,27 +2242,28 @@ class centralepilote extends eqLogic {
       if (is_object($v_cmd)) {         
          $replace['#cmd_trigger_id#'] = $v_cmd->getId();
       }
-      if ($this->cpEqHasTrigger() > 0) {
-        $replace['#cmd_trigger_style#'] = "background-color: #4ABAF2!important; color: white!important;";
-        
-        $v_trigger_list = $this->cpGetConf('trigger_list');
-        $v_str = '';
+      // ----- Liste des triggers affichés. La fin de dérogation en est exclue : elle
+      //       a sa propre ligne et son propre bouton (cf. ARCHITECTURE.md §17), et
+      //       la supprimer ici retirerait l'échéance sans repasser en automatique.
+      $v_str = '';
+      $v_trigger_list = $this->cpGetConf('trigger_list');
+      if (is_array($v_trigger_list)) {
         foreach ($v_trigger_list as $v_trigger) {
-          if ($v_str != '') $v_str .='|';
           if (!is_array($v_trigger) || !isset($v_trigger['time']) || !isset($v_trigger['mode'])) {
+            continue;
+          }
+          if (!empty($v_trigger['derogation'])) {
             continue;
           }
           $it = explode('-', $v_trigger['time']);
           $v_time_formatted = $it[3].'h'.$it[4].' ('.$it[2].'/'.$it[1].'/'.$it[0].')';
-          $v_name = 
-          $v_str .= $v_trigger['type'].','.$v_trigger['time'].','.$v_time_formatted.','.$v_trigger['mode'].','.centralepilote::cpPilotageGetName($v_trigger['mode']);
+          // ----- Le séparateur n'est ajouté qu'une fois le trigger retenu
+          if ($v_str != '') $v_str .='|';
+          $v_str .= $v_trigger['type'].','.$v_trigger['time'].','.$v_time_formatted.','.$v_trigger['mode'].','.centralepilote::cpWidgetText(centralepilote::cpPilotageGetName($v_trigger['mode']));
         }
-        $replace['#cmd_trigger_list#'] = $v_str;
       }
-      else {
-        $replace['#cmd_trigger_style#'] = '';
-        $replace['#cmd_trigger_list#'] = "";
-      }
+      $replace['#cmd_trigger_list#'] = $v_str;
+      $replace['#cmd_trigger_style#'] = ($v_str != '' ? "background-color: #4ABAF2!important; color: white!important;" : '');
       
       $v_cmd = $this->getCmd(null, 'programme_select');
       if (is_object($v_cmd)) {         
@@ -2178,15 +2281,68 @@ class centralepilote extends eqLogic {
         $replace['#list_programmation#'] = centralepilote::cpProgValueList();
         $v_prog_id = $this->cpGetConf('programme_id');
         $replace['#programme_id#'] = $v_prog_id;
-        $replace['#programme_name#'] = centralepilote::cpProgGetName($this->cpGetConf('programme_id'));
+        $replace['#programme_name#'] = centralepilote::cpWidgetText(centralepilote::cpProgGetName($this->cpGetConf('programme_id')));
         $v_next_mode = '';
         $v_next_jour = '';
         $v_next_time = '';
         $this->cpProgNextModeFromClockTick($v_prog_id, $v_next_mode, $v_next_jour, $v_next_time);
         centralepilote::log('debug', "Next mode  '".$v_next_mode."' '".$v_next_time."' ");
-        $replace['#programme_next_mode#'] = centralepilote::cpModeGetName($v_next_mode);
+        $replace['#programme_next_mode#'] = centralepilote::cpWidgetText(centralepilote::cpModeGetName($v_next_mode));
         $replace['#programme_next_jour#'] = $v_next_jour;
         $replace['#programme_next_time#'] = $v_next_time;
+      }
+
+      // ----- Dérogation temporaire en cours : ligne d'information et bouton de retour.
+      //       Vide s'il n'y en a pas : le template masque alors les deux.
+      //       Le JS teste le drapeau et jamais le texte : un libellé traduit peut contenir
+      //       une apostrophe, qui refermerait la chaîne JavaScript (cf. ARCHITECTURE.md §17).
+      $replace['#derogation_text#'] = '';
+      $replace['#derogation_actif#'] = '0';
+      $replace['#derogation_ligne#'] = '';
+      $replace['#derogation_retour_cmd_id#'] = '';
+      $v_mode_retour = '';
+      $v_derogation_end = $this->cpPilotageDerogationEnd($v_mode_retour);
+      if ($v_derogation_end > 0) {
+        $v_derogation_heure = date('G\\hi', $v_derogation_end);
+        if (date('Y-m-d', $v_derogation_end) != date('Y-m-d')) {
+          $v_derogation_heure .= date(' (d/m)', $v_derogation_end);
+        }
+        $v_nom_retour = centralepilote::cpPilotageGetName($v_mode_retour);
+        $replace['#derogation_text#'] = centralepilote::cpWidgetText(sprintf(__("Jusqu'à %s, puis %s", __FILE__), $v_derogation_heure, $v_nom_retour));
+        // ----- Ligne du panneau : la carte affiche déjà l'état, le panneau non
+        $replace['#derogation_ligne#'] = centralepilote::cpWidgetText(sprintf(__("%s jusqu'à %s, puis %s", __FILE__), centralepilote::cpPilotageGetName($this->cpGetConf('pilotage')), $v_derogation_heure, $v_nom_retour));
+        $replace['#derogation_actif#'] = '1';
+        // ----- Mettre fin à la dérogation, c'est appliquer son mode de retour tout de
+        //       suite : la commande correspondante retire le trigger au passage.
+        $v_cmd = $this->getCmd(null, $v_mode_retour);
+        if (is_object($v_cmd)) {
+          $replace['#derogation_retour_cmd_id#'] = $v_cmd->getId();
+        }
+      }
+
+      // ----- Échéance proposée par défaut dans le formulaire : la prochaine transition
+      //       du programme. Exprimée en heures depuis minuit, comme le sélecteur.
+      $replace['#derogation_defaut_h#'] = '';
+      $replace['#derogation_defaut_m#'] = '';
+      //       Sans programme, cpProgDerogationEndTime() rend le plafond de 24 h, qui
+      //       n'est pas une transition : mieux vaut ne rien proposer et laisser le
+      //       sélecteur sur son défaut, l'heure courante + 1.
+      $v_prog_id = $this->cpGetConf('programme_id');
+      $v_defaut = (($v_prog_id != '') && ($v_prog_id != '0') ? centralepilote::cpProgDerogationEndTime($v_prog_id) : 0);
+      if ($v_defaut > 0) {
+        // ----- Quart d'heure supérieur : mieux vaut dépasser la transition de quelques
+        //       minutes que raccourcir la dérogation sous le plancher d'une heure.
+        $v_def_h = (int)date('G', $v_defaut);
+        $v_def_m = (int)(ceil((int)date('i', $v_defaut) / 15) * 15);
+        if ($v_def_m >= 60) {
+          $v_def_m = 0;
+          $v_def_h++;
+        }
+        // ----- Le sélecteur compte les heures depuis minuit aujourd'hui, au-delà de 24
+        //       pour le lendemain.
+        $v_def_jour = (int)((mktime(0, 0, 0, (int)date('n', $v_defaut), (int)date('j', $v_defaut), (int)date('Y', $v_defaut)) - mktime(0, 0, 0)) / 86400);
+        $replace['#derogation_defaut_h#'] = (string)($v_def_h + (24 * $v_def_jour));
+        $replace['#derogation_defaut_m#'] = (string)$v_def_m;
       }
       
       // ----- Bypass mode
@@ -2239,14 +2395,14 @@ class centralepilote extends eqLogic {
       $replace['#temperature_actuelle_id#'] = $this->cpEqGetTemperatureActuelleCmdId();
       
       // ----- Texte divers
-      $replace['#title_programme#'] = __("Auto", __FILE__);
-      $replace['#title_select_programmation#'] = __("Choisir la programmation", __FILE__);
-      $replace['#title_pilotage_zone#'] = __("Pilotage par Zone", __FILE__);
+      $replace['#title_programme#'] = centralepilote::cpWidgetText(__("Auto", __FILE__));
+      $replace['#title_select_programmation#'] = centralepilote::cpWidgetText(__("Choisir la programmation", __FILE__));
+      $replace['#title_pilotage_zone#'] = centralepilote::cpWidgetText(__("Pilotage par Zone", __FILE__));
       if (($this->cpGetConf('bypass_type') == 'delestage') && ($v_etat == 'off')) {
-        $replace['#title_delestage_centralise#'] = __("Délestage Centralisé", __FILE__);
+        $replace['#title_delestage_centralise#'] = centralepilote::cpWidgetText(__("Délestage Centralisé", __FILE__));
       }
       else {
-        $replace['#title_delestage_centralise#'] = __("Pilotage Centralisé", __FILE__);
+        $replace['#title_delestage_centralise#'] = centralepilote::cpWidgetText(__("Pilotage Centralisé", __FILE__));
       }
 
       // ----- Temporisation de fin de délestage : libellé et commande d'arrêt
@@ -2257,24 +2413,29 @@ class centralepilote extends eqLogic {
         if (count($v_parts) == 5) {
           $replace['#delestage_sortie_time#'] = $v_parts[3].':'.$v_parts[4];
         }
-        $replace['#title_delestage_centralise#'] = __("Fin de délestage à", __FILE__).' '.$replace['#delestage_sortie_time#'];
+        $replace['#title_delestage_centralise#'] = centralepilote::cpWidgetText(__("Fin de délestage à", __FILE__).' '.$replace['#delestage_sortie_time#']);
         if (is_object($v_cmd = $this->getCmd(null, 'delestage_exit'))) {
           $replace['#cmd_delestage_exit_id#'] = $v_cmd->getId();
         }
       }
-      $replace['#title_Retour#'] = __("Retour", __FILE__);
-      $replace['#title_Annuler#'] = __("Annuler", __FILE__);
-      $replace['#title_Valider#'] = __("Valider", __FILE__);
-      $replace['#title_Ajouter#'] = __("Ajouter", __FILE__);
-      $replace['#title_etat#'] = __("Etat", __FILE__);
-      $replace['#title_cible#'] = __("Cible", __FILE__);
-      $replace['#title_actuelle#'] = __("Actuelle", __FILE__);
-      $replace['#title_Mode#'] = __("Mode", __FILE__);
-      $replace['#title_a#'] = __("A", __FILE__);
-      $replace['#title_a_min#'] = __("à", __FILE__);
-      $replace['#title_missing_mode#'] = __("Faire un choix", __FILE__);
-      $replace['#title_Choisir#'] = __("Choisir ...", __FILE__);
-      $replace['#title_next_mode#'] = __("Ensuite", __FILE__);      
+      $replace['#title_Retour#'] = centralepilote::cpWidgetText(__("Retour", __FILE__));
+      $replace['#title_Annuler#'] = centralepilote::cpWidgetText(__("Annuler", __FILE__));
+      $replace['#title_Valider#'] = centralepilote::cpWidgetText(__("Valider", __FILE__));
+      $replace['#title_Ajouter#'] = centralepilote::cpWidgetText(__("Ajouter", __FILE__));
+      $replace['#title_etat#'] = centralepilote::cpWidgetText(__("Etat", __FILE__));
+      $replace['#title_cible#'] = centralepilote::cpWidgetText(__("Cible", __FILE__));
+      $replace['#title_actuelle#'] = centralepilote::cpWidgetText(__("Actuelle", __FILE__));
+      $replace['#title_Mode#'] = centralepilote::cpWidgetText(__("Mode", __FILE__));
+      $replace['#title_a#'] = centralepilote::cpWidgetText(__("A", __FILE__));
+      $replace['#title_a_min#'] = centralepilote::cpWidgetText(__("à", __FILE__));
+      $replace['#title_missing_mode#'] = centralepilote::cpWidgetText(__("Faire un choix", __FILE__));
+      $replace['#title_Choisir#'] = centralepilote::cpWidgetText(__("Choisir ...", __FILE__));
+      $replace['#title_next_mode#'] = centralepilote::cpWidgetText(__("Ensuite", __FILE__));      
+      $replace['#title_derogation_cancel#'] = centralepilote::cpWidgetText(__("Revenir en automatique maintenant", __FILE__));
+      $replace['#title_until#'] = centralepilote::cpWidgetText(__("Jusqu'à", __FILE__));
+      $replace['#title_puis#'] = centralepilote::cpWidgetText(__("puis", __FILE__));
+      $replace['#title_type_time#'] = centralepilote::cpWidgetText(__("Changer de mode à une heure donnée", __FILE__));
+      $replace['#title_type_derog#'] = centralepilote::cpWidgetText(__("Changer de mode jusqu'à une heure donnée", __FILE__));
       
       if (!isset($replace['#width#'])) {
         $replace['#width#'] = '320px';
@@ -2283,7 +2444,7 @@ class centralepilote extends eqLogic {
         $replace['#height#'] = '160px';       
       }
       $replace['#icon_button_trigger#'] = 'icon divers-circular114';       
-      $replace['#title_delestage_exit#'] = __("Forcer la sortie du délestage", __FILE__);
+      $replace['#title_delestage_exit#'] = centralepilote::cpWidgetText(__("Forcer la sortie du délestage", __FILE__));
       $replace['#icon_button_window#'] = 'icon jeedom-fenetre-ouverte';       
       $replace['#icon_button_prog#'] = 'icon divers-calendar2';    
       $replace['#icon_button_trash#'] = 'far fa-trash-alt';    
@@ -2292,7 +2453,7 @@ class centralepilote extends eqLogic {
       $replace['#icon_button_settings#'] = 'fas fa-wrench';    
       $replace['#icon_button_add#'] = 'fas fa-plus-circle';
       
-      $replace['#prog_modal_title#'] = __("Gestion des modèles de programmation", __FILE__);
+      $replace['#prog_modal_title#'] = centralepilote::cpWidgetText(__("Gestion des modèles de programmation", __FILE__));
       
       // postToHtml() : fait en fait le remplacement dans template + le cache du widget
       return $this->postToHtml($_version, template_replace($replace, getTemplate('core', $version, 'centralepilote-radiateur.template', __CLASS__)));  
@@ -3707,7 +3868,7 @@ class centralepilote extends eqLogic {
      * Returned value : 
      * ---------------------------------------------------------------------------
      */
-    public function cpPilotageSetTriggerTime($p_mode, $p_trigger_time) {
+    public function cpPilotageSetTriggerTime($p_mode, $p_trigger_time, $p_derogation=false) {
       centralepilote::log('debug', "[".$this->getName()."]->cpPilotageSetTriggerTime('".$p_mode."', '".$p_trigger_time."')");
       
       // ----- Check that the device is enable
@@ -3751,6 +3912,10 @@ class centralepilote extends eqLogic {
       $v_trigger_item['type'] = 'trigger_time';
       $v_trigger_item['mode'] = $p_mode;
       $v_trigger_item['time'] = $v_date;
+      if ($p_derogation) {
+        // ----- Fin de dérogation : annulée par tout autre changement de pilotage
+        $v_trigger_item['derogation'] = 1;
+      }
       
       // ----- Look if existing trigger
       if (isset($v_trigger_list[$v_date])) {
@@ -3820,6 +3985,154 @@ class centralepilote extends eqLogic {
       
     }
     /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpPilotageTempChangeTo()
+     * Description :
+     *   Dérogation temporaire : passe l'équipement dans le mode demandé, en
+     *   pilotage manuel, et pose un trigger de retour à l'échéance. Sans échéance
+     *   ni mode de retour imposés, le retour se fait en 'auto' au prochain changement
+     *   de mode de son programme (borné par cpProgDerogationEndTime()).
+     *   Une dérogation en cours est remplacée.
+     *   Refusée, avec un message, pour un équipement désactivé, un radiateur
+     *   piloté par sa zone et un équipement délesté (sauf pendant la
+     *   temporisation de sortie, où la demande manuelle met fin au délestage).
+     * Parameters :
+     *   $p_mode : mode de la dérogation ('confort', 'eco', ...)
+     *   $p_end : échéance (timestamp) ; 0 pour la calculer d'après le programme
+     *   $p_mode_retour : mode appliqué à l'échéance ('auto' ou un mode de pilotage)
+     * Returned value : true si la dérogation est posée, false sinon
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageTempChangeTo($p_mode, $p_end=0, $p_mode_retour='auto') {
+      // ----- Only for 'radiateur' or 'zone'
+      if (!$this->cpIsType(array('radiateur','zone'))) {
+        return(false);
+      }
+
+      if (!centralepilote::cpModeExist($p_mode)) {
+        centralepilote::log('error', "Equipement '".$this->getName()."' : mode de dérogation inconnu '".$p_mode."'.");
+        return(false);
+      }
+
+      if (!$this->getIsEnable()) {
+        centralepilote::log('info', "Equipement '".$this->getName()."' désactivé : dérogation '".$p_mode."' refusée.");
+        return(false);
+      }
+
+      if ($this->cpPilotageIsZone()) {
+        centralepilote::log('info', "Radiateur '".$this->getName()."' piloté par sa zone : dérogation '".$p_mode."' refusée, elle se demande sur la zone.");
+        return(false);
+      }
+
+      // ----- Délestage : sinon le mode mémorisé deviendrait permanent à la sortie
+      if (($this->cpGetConf('bypass_type') == 'delestage') && ($this->cpGetConf('delestage_sortie_time') == '')) {
+        centralepilote::log('info', "Equipement '".$this->getName()."' délesté : dérogation '".$p_mode."' refusée.");
+        return(false);
+      }
+
+      // ----- Mode appliqué à l'échéance : 'auto' ou n'importe quel mode de pilotage.
+      //       Le trigger de fin porte déjà ce mode, il suffit de ne plus imposer 'auto'.
+      if (!centralepilote::cpPilotageExist($p_mode_retour)) {
+        centralepilote::log('error', "Equipement '".$this->getName()."' : mode de retour inconnu '".$p_mode_retour."'.");
+        return(false);
+      }
+
+      // ----- Échéance demandée, sinon calculée d'après le programme de l'équipement
+      if ($p_end > 0) {
+        if ($p_end <= time()) {
+          centralepilote::log('info', "Equipement '".$this->getName()."' : échéance de dérogation déjà passée, demande refusée.");
+          return(false);
+        }
+        $v_end = $p_end;
+      }
+      else {
+        $v_end = centralepilote::cpProgDerogationEndTime($this->cpGetConf('programme_id'));
+      }
+
+      // ----- Remplace une dérogation en cours, puis applique le mode comme une demande manuelle
+      $this->cpPilotageDerogationCancel();
+      $this->cpPilotageChangeTo($p_mode, false, true);
+
+      // ----- Retour au mode prévu à l'échéance
+      $this->cpPilotageSetTriggerTime($p_mode_retour, $v_end, true);
+
+      centralepilote::log('info', "Equipement '".$this->getName()."' : dérogation '".$p_mode."' jusqu'au ".date('d/m H:i', $v_end).", puis '".$p_mode_retour."'.");
+      return(true);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpPilotageDerogationCancel()
+     * Description :
+     *   Retire les triggers de fin de dérogation en attente. Les autres
+     *   triggers (posés depuis le widget ou un scénario) sont conservés.
+     * Parameters : aucun
+     * Returned value : nombre de triggers retirés
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageDerogationCancel() {
+      $v_trigger_list = $this->cpGetConf('trigger_list');
+      if (!is_array($v_trigger_list)) {
+        return(0);
+      }
+
+      $v_nb = 0;
+      foreach ($v_trigger_list as $v_date => $v_trigger) {
+        if (is_array($v_trigger) && !empty($v_trigger['derogation'])) {
+          unset($v_trigger_list[$v_date]);
+          $v_nb++;
+        }
+      }
+      if ($v_nb == 0) {
+        return(0);
+      }
+
+      centralepilote::log('info', "Equipement '".$this->getName()."' : dérogation en cours annulée.");
+      $this->setConfiguration('trigger_list', $v_trigger_list);
+      $this->save();
+      $this->refreshWidget();
+      return($v_nb);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpPilotageDerogationEnd()
+     * Description :
+     *   Donne l'échéance de la dérogation temporaire en cours, s'il y en a une.
+     *   La dérogation est matérialisée par le trigger de retour portant la marque
+     *   'derogation', posée par cpPilotageSetTriggerTime(). Ce trigger porte aussi le
+     *   mode à appliquer à l'échéance, rendu par le paramètre de sortie.
+     * Parameters :
+     *   $p_mode_retour : paramètre de sortie, mode appliqué à l'échéance ('' si aucune)
+     * Returned value : timestamp de la fin, ou 0 s'il n'y a pas de dérogation
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageDerogationEnd(&$p_mode_retour=null) {
+      $p_mode_retour = '';
+      $v_trigger_list = $this->cpGetConf('trigger_list');
+      if (!is_array($v_trigger_list)) {
+        return(0);
+      }
+
+      foreach ($v_trigger_list as $v_trigger) {
+        if (!is_array($v_trigger) || empty($v_trigger['derogation']) || !isset($v_trigger['time'])) {
+          continue;
+        }
+        // ----- Format de la date du trigger : 'Y-m-d-H-i'
+        $v_it = explode('-', $v_trigger['time']);
+        if (count($v_it) != 5) {
+          continue;
+        }
+        // ----- mktime() en heure locale, comme cpProgNextChangeTime()
+        $p_mode_retour = $v_trigger['mode'];
+        return(mktime((int)$v_it[3], (int)$v_it[4], 0, (int)$v_it[1], (int)$v_it[2], (int)$v_it[0]));
+      }
+
+      return(0);
+    }
+    /* -------------------------------------------------------------------------*/
+
 
     /**---------------------------------------------------------------------------
      * Method : cpPilotageProgSelect()
@@ -4322,6 +4635,7 @@ class centralepilote extends eqLogic {
       
       // ----- Look for triggers to do
       $v_flag_trigger = false;
+      $v_cancel_derogation = false;
       foreach ($v_trigger_list as $v_date => $v_trigger) {
         // ----- Entree invalide (configuration editee a la main, format plus ancien, ...)
         if (!is_array($v_trigger) || !isset($v_trigger['mode']) || (($v_trigger['type'] ?? '') != 'trigger_time')) {
@@ -4337,6 +4651,10 @@ class centralepilote extends eqLogic {
           // ----- Do the action
           centralepilote::log('debug',  "At '".$p_now."', start trigger type '".$v_trigger['type']."', scheduled '".$v_trigger['time']."', mode '".$v_trigger['mode']."'");
           $this->cpPilotageChangeTo($v_trigger['mode']);
+          // ----- Un trigger ordinaire met fin à une dérogation en attente
+          if (empty($v_trigger['derogation'])) {
+            $v_cancel_derogation = true;
+          }
           
           // ----- Remove the trigger
           unset($v_trigger_list[$v_date]);
@@ -4347,6 +4665,16 @@ class centralepilote extends eqLogic {
         }
       }
       
+      // ----- Retire les dérogations encore en attente
+      if ($v_cancel_derogation) {
+        foreach ($v_trigger_list as $v_date => $v_trigger) {
+          if (is_array($v_trigger) && !empty($v_trigger['derogation'])) {
+            centralepilote::log('info', "Equipement '".$this->getName()."' : dérogation jusqu'à '".$v_date."' annulée par un changement programmé.");
+            unset($v_trigger_list[$v_date]);
+          }
+        }
+      }
+
       // ----- Look for list to update
       if ($v_flag_trigger) {
         $this->setConfiguration('trigger_list', $v_trigger_list);
@@ -4863,6 +5191,19 @@ class centralepiloteCmd extends cmd {
               $eqLogic->cpPilotageSetTriggerTime($v_mode, $v_trigger_time);
             }
           }
+          else if ($_options['trigger_type'] == 'trigger_derogation') {
+            // ----- Dérogation : le mode est appliqué tout de suite, et le trigger de
+            //       fin porte le mode de retour. Sans 'trigger_time', l'échéance est
+            //       calculée d'après le programme ; sans 'mode_retour', c'est 'auto'.
+            if (!isset($_options['mode'])) {
+              centralepilotelog::log('warning', "Missing option 'mode' while receiving command '".$v_logical_id."'.");
+            }
+            else {
+              $v_end = (isset($_options['trigger_time']) ? $_options['trigger_time'] : 0);
+              $v_mode_retour = (isset($_options['mode_retour']) ? $_options['mode_retour'] : 'auto');
+              $eqLogic->cpPilotageTempChangeTo($_options['mode'], $v_end, $v_mode_retour);
+            }
+          }
           else if ($_options['trigger_type'] == 'trigger_delete') {
             if (!isset($_options['id'])) {
               centralepilotelog::log('warning', "Missing option 'id' while receiving command '".$v_logical_id."'."); 
@@ -4875,6 +5216,7 @@ class centralepiloteCmd extends cmd {
 		}
         
 		if ($v_logical_id == 'auto') {        
+          $eqLogic->cpPilotageDerogationCancel();
           $eqLogic->cpPilotageChangeTo($v_logical_id, false, true);
 		  return;
 		}
@@ -4904,8 +5246,15 @@ class centralepiloteCmd extends cmd {
 		  return;
 		}
 
+        // ----- Dérogation temporaire
+        if (($v_logical_id == 'confort_temp') || ($v_logical_id == 'eco_temp')) {
+          $eqLogic->cpPilotageTempChangeTo(substr($v_logical_id, 0, -strlen('_temp')));
+          return;
+        }
+
         // ----- Look for all other commands that should be a mode
         if (centralepilote::cpModeExist($v_logical_id)) {
+          $eqLogic->cpPilotageDerogationCancel();
           $eqLogic->cpPilotageChangeTo($v_logical_id, false, true);
           return;
         }
