@@ -1557,8 +1557,18 @@ class centralepilote extends eqLogic {
         $v_support_modes .= $eqLogic->getConfiguration('support_horsgel','').',';
         $v_support_modes .= $eqLogic->getConfiguration('support_off','').',';
 
+        // ----- Modes alternatifs et commandes avant sauvegarde (cf. cpModeReapply())
+        $v_fallbacks = array();
+        $v_commands = array();
+        foreach (array('confort','confort_1','confort_2','eco','horsgel','off') as $v_mode) {
+          $v_fallbacks[$v_mode] = $eqLogic->getConfiguration('fallback_'.$v_mode,'');
+          $v_commands[$v_mode] = $eqLogic->getConfiguration('command_'.$v_mode,'');
+        }
+
         $this->_pre_save_cache = array(
           'name'                  => $eqLogic->getName(),
+          'fallbacks'             => $v_fallbacks,
+          'commands'              => $v_commands,
           'isEnable'              => $eqLogic->getIsEnable(),
           'zone'                  => $eqLogic->getConfiguration('zone',''),
           'nature_fil_pilote'     => $eqLogic->getConfiguration('nature_fil_pilote',''),
@@ -1740,8 +1750,12 @@ class centralepilote extends eqLogic {
       else {
         centralepilotelog::log('debug', "postSaveRadiateur() : radiateur saved in DB.");
 
+        // ----- Copie locale : les actions ci-dessous peuvent sauvegarder à nouveau
+        //       l'équipement, et preSave() remplace alors _pre_save_cache
+        $v_cache = $this->_pre_save_cache;
+
         // ----- Look if device enable is changed
-        if ($this->_pre_save_cache['isEnable'] != $this->getIsEnable()) {
+        if ($v_cache['isEnable'] != $this->getIsEnable()) {
         
           // ----- Change to enable
           if ($this->getIsEnable()) {
@@ -1762,23 +1776,16 @@ class centralepilote extends eqLogic {
         $v_support_modes .= $this->getConfiguration('support_horsgel','').',';
         $v_support_modes .= $this->getConfiguration('support_off','').',';
         
-        if ($this->_pre_save_cache['support_modes'] != $v_support_modes) {
+        $v_support_change = ($v_cache['support_modes'] != $v_support_modes);
+        if ($v_support_change) {
           centralepilotelog::log('debug', "Modes are changed, look for cammands");
-          $v_list = centralepilote::cpModeGetList();
-          foreach ($v_list as $v_mode) {
-            $v_value = $this->getConfiguration('support_'.$v_mode,'');
-            $this->cpCmdHide($v_mode, ($v_value != 1));
-          }
-          
-          // ----- Force current saved mode because it may not exist anymore
-          $v_pilote_mode = $this->cpPilotageGetAdminValue();
-          $this->cpPilotageChangeTo($v_pilote_mode);
+          $this->cpCmdResetDisplay();
         }
 
         // si zone passe de vide à set : alors changer le mode à celui de la zone
         // à l'inverse reforcer le mode mémorisé dans la commande mode
         // ----- Look if zone change
-        if ($this->_pre_save_cache['zone'] != $this->cpGetConf('zone')) {
+        if ($v_cache['zone'] != $this->cpGetConf('zone')) {
           // ----- Zone change to no zone
           if ($this->cpGetConf('zone') == '') {
             $this->cpPilotageExitFromZone();
@@ -1787,6 +1794,23 @@ class centralepilote extends eqLogic {
           else {
             $this->cpPilotageChangeToZone();
           }
+        }
+
+        // ----- Modes supportés, modes alternatifs ou commandes modifiés : le mode réel
+        //       peut ne plus être le bon, alors que le pilotage demandé n'a pas changé
+        $v_reapply = $v_support_change;
+        foreach ($v_cache['fallbacks'] as $v_mode => $v_value) {
+          if (   ($v_value != $this->getConfiguration('fallback_'.$v_mode,''))
+              || ($v_cache['commands'][$v_mode] != $this->getConfiguration('command_'.$v_mode,''))) {
+            $v_reapply = true;
+          }
+        }
+        if ($v_reapply) {
+          // ----- Même mode mais commande différente (autre commutateur) : à réexécuter
+          $v_mode = $this->cpModeGetFromCmd();
+          $v_force = isset($v_cache['commands'][$v_mode])
+                     && ($v_cache['commands'][$v_mode] != $this->getConfiguration('command_'.$v_mode,''));
+          $this->cpModeReapply($v_force);
         }
   
       }
@@ -3341,6 +3365,50 @@ class centralepilote extends eqLogic {
     }
     /* -------------------------------------------------------------------------*/
 
+
+    /**---------------------------------------------------------------------------
+     * Method : cpModeReapply()
+     * Description :
+     *   Recalcule le mode réel d'un radiateur après un changement de sa
+     *   configuration, sans toucher à son pilotage. Priorités : bypass (délestage,
+     *   fenêtre ouverte), zone, programme, puis mode manuel.
+     *   cpPilotageChangeTo() ne convient pas : elle ne fait rien quand le pilotage
+     *   demandé est déjà le pilotage courant.
+     * Parameters :
+     *   $p_force : réexécute la commande même si le mode ne change pas
+     * Returned value : none
+     * ---------------------------------------------------------------------------
+     */
+    public function cpModeReapply($p_force=false) {
+      if (!$this->cpIsType('radiateur') || !$this->getIsEnable()) {
+        return;
+      }
+
+      $v_bypass_type = $this->cpGetConf('bypass_type');
+      if ($v_bypass_type == 'open_window') {
+        $v_mode = 'off';
+      }
+      else if ($v_bypass_type == 'delestage') {
+        $v_bypass_mode = $this->cpGetConf('bypass_mode');
+        $v_mode = ($v_bypass_mode == 'delestage') ? 'off' : $v_bypass_mode;
+      }
+      else if ($this->cpPilotageIsZone()) {
+        $v_zone = eqLogic::byId($this->cpGetConf('zone'));
+        $v_mode = is_object($v_zone) ? $v_zone->cpModeGetFromCmd() : '';
+      }
+      else if ($this->cpPilotageGetAdminValue() == 'auto') {
+        $this->cpEqClockTick('', '', '', $p_force);
+        return;
+      }
+      else {
+        $v_mode = $this->cpPilotageGetAdminValue();
+      }
+
+      if ($v_mode != '') {
+        $this->cpModeChangeTo($v_mode, $p_force);
+      }
+    }
+    /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
      * Method : cpModeGetFromCmd()

@@ -258,6 +258,12 @@ De plus, à partir du moment où le délestage n'est plus actif, il est possible
 
 ### Change Logs
 
+Release v2.0.1 (en développement) :
+- Bug corrections :
+  - Changer les modes supportés, un mode alternatif ou le commutateur d'un radiateur
+    s'applique maintenant dès la sauvegarde. Jusqu'ici, un radiateur en mode manuel pouvait
+    rester bloqué dans un mode qui venait d'être décoché.
+
 Release v2.0.0 :
 - Nouveautés :
   - Dérogation temporaire : nouvelles commandes « Confort temporaire » et « Eco
