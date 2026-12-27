@@ -97,6 +97,9 @@ Bon mais c'est juste pour que ce soit joli à l'affichage ...
 // exemple when in inclusion mode
 
 ?>
+        <legend><i class="fas fa-table"></i> {{Mes Equipements}}</legend>
+        <input class="form-control" placeholder="{{Rechercher}}" id="in_searchEqlogic" />
+        <div class="eqLogicThumbnailContainer"></div>
         <div id="device_list"></div>
 </div>
 

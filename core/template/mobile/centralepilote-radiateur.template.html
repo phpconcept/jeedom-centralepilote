@@ -47,6 +47,9 @@
           <br>
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_window_swap"  style="#cmd_window_style# font-size:22px;">&nbsp;<i class="#icon_button_window#"></i>&nbsp;</a>
           <a class="btn btn-sm btn-default tooltips cp_area_button cp_delestage_exit" style="display:none; background-color: #2C941A!important; color: white!important; font-size:22px;" title="#title_delestage_exit#">&nbsp;<i class="icon mdi-lock-clock"></i>&nbsp;</a>
+          <div class="cp_area_button cp_derogation_box" style="display:none;">
+            <a class="btn btn-sm btn-default tooltips cp_derogation_cancel" style="background-color: #E8821E!important; color: white!important; font-size:22px;" title="#title_derogation_cancel#">&nbsp;<i class="fas fa-history"></i>&nbsp;</a>
+          </div>
         </td>
         <td style="width:10px;"></td>
         <td >
@@ -58,6 +61,7 @@
           <i class="#cmd_off_large_icon# cp_etat_icon cp_etat_off" style="font-size:45px;display:none;"></i>
           <br>
           <span class="cp_programme_next_mode" style="font-size:12px;display:none;"><i>#programme_next_mode# #title_a_min# #programme_next_time# #programme_next_jour#</i></span>
+          <span class="cp_derogation" style="font-size:12px;display:none;"><i>#derogation_text#</i></span>
         </td>
         <td style="width:10px;"></td>
         <td >
@@ -69,7 +73,7 @@
       </div>
     </div>
     
-    <div class="row cp_area_prog_select cp_area" style="display:none;">
+    <div class="row cp_area_prog_select cp_area" style="border:1px solid rgba(127,127,127,0.55);border-radius:4px;padding:6px 2px 2px 2px;margin-top:4px;margin-left:0;margin-right:0;display:none;">
       <div class="col-sm-12" style="font-size:10px!important;text-align:center!important;">
         <span ><i>#title_select_programmation#</i> : </span>
         <select class="selectCmd cp_prog_select" style="font-size:12px!important;">
@@ -79,12 +83,17 @@
       </div>
     </div>
     
-    <div class="row cp_area_trigger_add cp_area" style="display:none;">
+    <div class="row cp_area_trigger_add cp_area" style="border:1px solid rgba(127,127,127,0.55);border-radius:4px;padding:6px 2px 2px 2px;margin-top:4px;margin-left:0;margin-right:0;display:none;">
       <div class="col-sm-12" style="font-size:10px!important;">
-        <br>
         <table style="width:100%">
         <tr>
+        <td style="width:30px;">
+          <a class="btn btn-sm btn-default tooltips cp_trigger_type cp_trigger_type_time" title="#title_type_time#"><i class="#icon_button_trigger#" style="font-size:20px;"></i></a>
+          <br>&nbsp;<br>
+          <a class="btn btn-sm btn-default tooltips cp_trigger_type cp_trigger_type_derog" title="#title_type_derog#"><i class="fas fa-history" style="font-size:20px;"></i></a>
+        </td>
         <td >
+          <span class="cp_trigger_label_a">#title_a#</span><span class="cp_trigger_label_until" style="display:none;">#title_until#</span>
           <div class="cp_trigger_time_div" style="width:100%">
             <select class="cp_trigger_time">
               <option value="-">#title_Choisir#</option>          
@@ -95,6 +104,8 @@
               <option value="-">#title_Choisir#</option>
             </select>
           </div>
+          <div class="cp_trigger_mode_retour_div" style="width:100%;display:none;"></div>
+          <input type="hidden" class="cp_trigger_is_derog" value="0">
   
         </td>
         <td style="width:20px;">
@@ -110,9 +121,8 @@
       </div>
     </div>
     
-    <div class="row cp_area_trigger_show cp_area" style="display:none;">
+    <div class="row cp_area_trigger_show cp_area" style="border:1px solid rgba(127,127,127,0.55);border-radius:4px;padding:6px 2px 2px 2px;margin-top:4px;margin-left:0;margin-right:0;display:none;">
       <div class="col-sm-12" >
-        <br>
         <table>
           <tr>
           <td style="text-align: left!important;">
@@ -153,6 +163,12 @@
     var v_html = '';
     var trigger_list_str = "#cmd_trigger_list#";
     var trigger_list = trigger_list_str.split('|');
+    // ----- Dérogation en cours : en tête, terminée par un retour anticipé
+    if ('#derogation_actif#' == '1') {
+      v_html += '&nbsp;&nbsp;<a class="cp_derogation_end" style="font-size:18px;"><i class="fas fa-history"></i></a>&nbsp;&nbsp;';
+      v_html += '#derogation_ligne#';
+      v_html += '<br>';
+    }
     for (var i in trigger_list) {
       var trigger = null;
       if (trigger_list[i] != '') {
@@ -177,6 +193,17 @@
     }
     else {
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_programme_next_mode').show();
+    }
+
+    // ----- Dérogation temporaire : la ligne et le bouton de retour n'apparaissent
+    //       que s'il y en a une en cours.
+    if ('#derogation_actif#' != '1') {
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation').hide();
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_box').hide();
+    }
+    else {
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation').show();
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_box').show();
     }
           
     // ----- Show the icon depending on etat
@@ -362,7 +389,7 @@
     $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_open").on('click', function () {
     
       // ----- Look for existing trigger
-      if ('#cmd_trigger_list#' != '') {
+      if (('#cmd_trigger_list#' != '') || ('#derogation_actif#' == '1')) {
         $('.eqLogic[data-eqLogic_uid=#uid#] .cp_area').hide();
         $('.eqLogic[data-eqLogic_uid=#uid#] .cp_area_trigger_show').show();    
       }
@@ -378,6 +405,70 @@
      * Description :
      * ---------------------------------------------------------------------------
      */
+    /**---------------------------------------------------------------------------
+     * Method : cp_trigger_set_type_#uid#()
+     * Description : Bascule le formulaire entre un changement programmé ('à telle
+     *               heure') et une dérogation ('jusqu'à telle heure, puis tel mode').
+     *               Le sélecteur d'heure du mobile porte des minutes depuis minuit.
+     * ---------------------------------------------------------------------------
+     */
+    var g_cp_opt_auto_#uid# = null;
+
+    function cp_trigger_set_type_#uid#(p_derog) {
+      var v_eq = '.eqLogic[data-eqLogic_uid=#uid#] ';
+      // ----- Les classes Bootstrap ne suffisent pas dans le thème des widgets
+      $(v_eq + '.cp_trigger_type').attr('style', '');
+      $(v_eq + (p_derog ? '.cp_trigger_type_derog' : '.cp_trigger_type_time')).attr('style', 'background-color: #4ABAF2!important; color: white!important;');
+      $(v_eq + '.cp_trigger_is_derog').val(p_derog ? '1' : '0');
+      $(v_eq + '.cp_trigger_label_a').toggle(!p_derog);
+      $(v_eq + '.cp_trigger_label_until').toggle(p_derog);
+      $(v_eq + '.cp_trigger_mode_retour_div').toggle(p_derog);
+      $(v_eq + '.cp_trigger_error_msg').hide();
+
+      if (p_derog) {
+        // ----- Le second sélecteur reprend les modes du premier, sans le 'Choisir ...'
+        if ($(v_eq + '.cp_trigger_mode_retour').length == 0) {
+          var v_html = '#title_puis# <select class="cp_trigger_mode_retour" style="font-size:16px;">' + $(v_eq + '.cp_trigger_mode').html() + '</select>';
+          $(v_eq + '.cp_trigger_mode_retour_div').html(v_html);
+          $(v_eq + '.cp_trigger_mode_retour option[value="-"]').remove();
+          $(v_eq + '.cp_trigger_mode_retour option[value="#cmd_auto_logicalid#"]').prop('selected', true);
+        }
+
+      // ----- 'auto' n'est pas une dérogation : c'est le mode de retour. On ne le
+      //       propose donc pas ici, plutôt que de le refuser après coup. Il reste
+      //       offert pour un changement programmé, où il a un sens.
+      var v_mode_sel = $(v_eq + '.cp_trigger_mode');
+      if (p_derog) {
+        var v_opt_auto = v_mode_sel.find('option[value="#cmd_auto_logicalid#"]');
+        if (v_opt_auto.length > 0) {
+          if (v_opt_auto.is(':selected')) {
+            v_mode_sel.value('-');
+          }
+          g_cp_opt_auto_#uid# = v_opt_auto.detach();
+        }
+      }
+      else if (g_cp_opt_auto_#uid# != null) {
+        v_mode_sel.append(g_cp_opt_auto_#uid#);
+        g_cp_opt_auto_#uid# = null;
+      }
+        // ----- Échéance proposée : la prochaine transition, si elle est dans la liste
+        if ('#derogation_defaut_h#' != '') {
+          var v_val = (parseInt('#derogation_defaut_h#') * 60) + parseInt('#derogation_defaut_m#');
+          var v_opt = $(v_eq + '.cp_trigger_time option[value="' + v_val + '"]');
+          if (v_opt.length > 0) {
+            v_opt.prop('selected', true);
+          }
+        }
+      }
+    }
+
+    $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_type_time").on('click', function () {
+      cp_trigger_set_type_#uid#(false);
+    });
+    $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_type_derog").on('click', function () {
+      cp_trigger_set_type_#uid#(true);
+    });
+
     $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_add").on('click', function () {
         //fct_cp_trigger_add_open_#uid#();
         
@@ -455,7 +546,13 @@
       v_html += '</select>';      
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_mode_div ').html(v_html);
       $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_mode ').css("font-size", "16px");
-      
+
+      // ----- Les sélecteurs viennent d'être refaits : le second est à reconstruire,
+      //       et l'option 'auto' mémorisée appartenait à l'ancien, donc elle est
+      //       oubliée sous peine d'être réinsérée en double dans le nouveau.
+      $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_mode_retour_div').empty();
+      g_cp_opt_auto_#uid# = null;
+      cp_trigger_set_type_#uid#(false);
     });
     
     /**---------------------------------------------------------------------------
@@ -519,8 +616,20 @@
       
       // TBC : should check if time is already passed or not ....
 
-      // ----- Trigger command with time in sec
-      jeedom.cmd.execute({id: '#cmd_trigger_id#', value: {trigger_type: 'trigger_time', mode: v_mode, trigger_time:(v_trigger_time/1000)}});
+      // ----- Dérogation ou changement programmé, selon le type choisi
+      if ($('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_is_derog').val() == '1') {
+        if (v_mode == '#cmd_auto_logicalid#') {
+          // ----- Déroger vers 'auto' n'aurait pas de sens : c'est le retour, pas la dérogation
+          $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_error_msg ').html('#title_missing_mode#');
+          $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_error_msg ').show();
+          return;
+        }
+        var v_retour = $('.eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_mode_retour option:selected').val();
+        jeedom.cmd.execute({id: '#cmd_trigger_id#', value: {trigger_type: 'trigger_derogation', mode: v_mode, trigger_time:(v_trigger_time/1000), mode_retour: v_retour}});
+      }
+      else {
+        jeedom.cmd.execute({id: '#cmd_trigger_id#', value: {trigger_type: 'trigger_time', mode: v_mode, trigger_time:(v_trigger_time/1000)}});
+      }
 
       // ----- Close panel
       $(".eqLogic[data-eqLogic_uid=#uid#] .cp_trigger_close").click();
@@ -538,6 +647,21 @@
         jeedom.cmd.execute({id: '#cmd_delestage_exit_id#'});
       }
     });
+
+    /**---------------------------------------------------------------------------
+     * Method : $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel').on()
+     * Description : Met fin à la dérogation en cours. La commande du mode de retour
+     *               retire le trigger de fin (execute() appelle d'abord
+     *               cpPilotageDerogationCancel()) puis applique ce mode : exactement
+     *               ce qui se serait produit à l'échéance, mais tout de suite.
+     * ---------------------------------------------------------------------------
+     */
+    $('.eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_cancel, .eqLogic[data-eqLogic_uid=#uid#] .cp_derogation_end').on('click', function() {
+      if ('#derogation_retour_cmd_id#' != '') {
+        jeedom.cmd.execute({id: '#derogation_retour_cmd_id#'});
+      }
+    });
+
     
     /**---------------------------------------------------------------------------
      * Method : $('.eqLogic[data-eqLogic_uid=#uid#] .cp_window_swap').on()

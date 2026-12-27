@@ -36,9 +36,6 @@ $eqLogics = eqLogic::byType($plugin->getId());
     });
 
 </script>
-  <legend><i class="fas fa-table"></i> {{Mes Equipements}}</legend>
-	   <input class="form-control" placeholder="{{Rechercher}}" id="in_searchEqlogic" />
-  <div class="eqLogicThumbnailContainer"></div>
 
 <?php
 
@@ -105,7 +102,13 @@ $eqLogics = eqLogic::byType($plugin->getId());
 ?>
 </div>
 
-
-<?php include_file('desktop', 'centralepilote', 'js', 'centralepilote'); ?>
-<?php include_file('core', 'plugin.template', 'js'); ?>
+<?php
+/* Ce fragment est rechargé en ajax par refreshDeviceList() : il ne doit charger
+   aucun script. plugin.template.js protège son objet (if (!jeeFrontEnd.pluginTemplate))
+   mais pas ses écouteurs : son addEventListener('click') sur div_pageContainer serait
+   ajouté à chaque rechargement, et un clic sur « Configuration » ouvrirait autant de
+   fenêtres superposées, d'où une roue d'attente sans fin. La page principale charge
+   déjà les deux scripts, et les clics sur les cartes sont délégués sur la page.
+   Cf. docs/ARCHITECTURE.md §18. */
+?>
 
