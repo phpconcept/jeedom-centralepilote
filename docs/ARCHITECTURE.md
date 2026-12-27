@@ -5,7 +5,8 @@
 > La documentation utilisateur reste le [README](../README.md).
 > Les points d'attention (§11) ont été vérifiés sur le banc de test de jeedom-dev (§12).
 > Les lots de corrections 1 à 6 (§13) sont appliqués sur jeedom-dev.
-> Le lot 7 (dérogation temporaire, §5.4 et §13.14) ouvre la version 2.0.0-dev, en décembre 2026.
+> Le lot 7 (dérogation temporaire, §5.4 et §13.14) ouvre la version 2.0.0-dev, en décembre 2026 ;
+> le lot 16 (§13.24) la passe en 2.0.0.
 
 ## 1. Objet
 
@@ -936,6 +937,28 @@ lui aussi.
 
 `info.json` est en CRLF, comme `install.php` (§13.14) : y modifier la version se fait octet à octet,
 sous peine de convertir tout le fichier en LF.
+
+### 13.24 Lot 16 (27/12/2026) : version 2.0.0
+
+`CP_VERSION`, `plugin_info/info.json` et le titre du changelog perdent leur suffixe. Aucun autre
+changement de code depuis `2.0.0-beta`.
+
+La migration `centralepilote_update_v_2_0_0()` cesse de se rejouer une fois `2.0.0` enregistrée. Ce
+cas ne pouvait pas être observé en beta. Vérifié sur jeedom-dev avec un radiateur jetable dont les
+commandes `confort_temp` et `eco_temp` étaient supprimées avant chaque passage :
+
+| Version enregistrée avant | Commandes recréées |
+|---|---|
+| `1.9.0` | oui |
+| `2.0.0-beta` | oui |
+| `2.0.0` | non, la migration n'est plus jouée |
+
+Les 16 autres équipements sont restés identiques (configuration et identifiants de commandes).
+
+Piège de test : un script qui inclut `install.php` directement trouve `CP_VERSION` non définie. Dans
+Jeedom, c'est `plugin::byId()`, appelé par `core/php/jeePlugin.php`, qui la charge. Pour rejouer une
+mise à jour, passer par ce point d'entrée :
+`php core/php/jeePlugin.php plugin_id=centralepilote function=update callInstallFunction=1`.
 
 ## 14. Tests automatisés
 
