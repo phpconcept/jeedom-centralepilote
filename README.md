@@ -263,6 +263,8 @@ Release v2.0.1 (en développement) :
   - Changer les modes supportés, un mode alternatif ou le commutateur d'un radiateur
     s'applique maintenant dès la sauvegarde. Jusqu'ici, un radiateur en mode manuel pouvait
     rester bloqué dans un mode qui venait d'être décoché.
+  - L'équipement « centrale » ne peut plus être désactivé, ce qui rendait le délestage
+    impossible. S'il l'était, il est réactivé à la mise à jour du plugin.
 
 Release v2.0.0 :
 - Nouveautés :

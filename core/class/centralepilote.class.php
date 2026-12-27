@@ -166,6 +166,10 @@ class centralepilote extends eqLogic {
       if (!is_object($v_centrale = centralepilote::cpCentraleGet())) {
         return;
       }
+      // ----- Centrale désactivée avant le lot 18 : preSaveCentrale() la réactive
+      if (!$v_centrale->getIsEnable()) {
+        $v_centrale->save();
+      }
       if (count($v_centrale->getCmd()) >= 11) {
         return;
       }
@@ -1662,6 +1666,13 @@ class centralepilote extends eqLogic {
 
     public function preSaveCentrale() {
       //centralepilotelog::log('debug', "preSave() : centrale ...");
+
+      // ----- La centrale reste toujours active : sans elle, le délestage est refusé.
+      //       Pas d'exception : Jeedom désactive tous les équipements quand le plugin est désactivé.
+      if (!$this->getIsEnable()) {
+        centralepilote::log('warning', "L'équipement centrale ne peut pas être désactivé, il reste actif.");
+        $this->setIsEnable(1);
+      }
       
       // It's time to gather informations that will be used in postSave
       
@@ -1912,21 +1923,9 @@ class centralepilote extends eqLogic {
         // ----- Look if device enable is changed
         if ($this->_pre_save_cache['isEnable'] != $this->getIsEnable()) {
         
-          // ----- Change to enable
-          if ($this->getIsEnable()) {
-            // ----- Look for etat initial value
-            // TBC : normalement l'eq centrale est créé en mode 'enable' et n'est jamais desctivé, donc ne vient jamais là ... sauf peut être lors de l'activation/desactivation du plugin lui-même
-            $v_value = $this->cpCmdGetValue('etat');
-            if ($v_value == '') {
-              $this->checkAndUpdateCmd('etat', 'normal');
-            }
-          }
-          
-          // ----- Not allowed
-          else {
-            //centralepilotelog::log('error', "Not allowed to disable 'Centrale' in CentralePilote PlugIn.");
-            // ----- Change to enable
-            // TBC : comment forcer la désactivation ???
+          // ----- Seul cas possible : une centrale désactivée avant le lot 18 est réactivée
+          if ($this->cpCmdGetValue('etat') == '') {
+            $this->checkAndUpdateCmd('etat', 'normal');
           }
         }
         

@@ -406,6 +406,7 @@ au test du §12.2.
 | 21 | Widget : la fin d'une dérogation temporaire apparaissait dans la liste des triggers (panneau réveil) comme un trigger ordinaire « Auto à 17h00 », et y était supprimable. La supprimer retirait l'échéance **sans repasser en automatique** : le radiateur restait en manuel pour une durée indéterminée. Par ailleurs, pendant une dérogation le pilotage ne vaut pas `auto`, donc la ligne « Ensuite … » disparaît : rien n'indiquait l'état dérogé ni son échéance. | **Corrigé** (lot 10, §17) |
 | 22 | La liste des équipements, fragment rechargé en ajax, se terminait par un `include_file()` de `plugin.template.js` et du JS du plugin, que la page principale charge déjà. Les écouteurs de `plugin.template.js` ne sont pas protégés contre un second chargement : chacun s'ajoutait, et un clic sur « Configuration » ouvrait autant de fenêtres superposées — **roue d'attente sans fin**. Présent dès l'ouverture de la page, qui appelle `refreshDeviceList()`, et aggravé à chaque retour à la liste. | **Corrigé** (lot 13, §18) |
 | 23 | Changer les modes alternatifs, les modes supportés ou le commutateur d'un radiateur n'appliquait pas le résultat. Les modes alternatifs n'étaient pas surveillés du tout. Pour les modes supportés, `cpPilotageChangeTo()` s'arrêtait aussitôt hors zone, le pilotage demandé étant déjà le pilotage courant. En manuel, le radiateur restait bloqué dans l'ancien mode ; en auto, il se corrigeait au `cron5` suivant. | **Corrigé** (lot 17, §13.25) |
+| 24 | La centrale pouvait être désactivée depuis « Configuration avancée ». Jeedom refuse alors ses commandes : plus de délestage possible. | **Corrigé** (lot 18, §13.26) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -987,6 +988,28 @@ Vérifié sur jeedom-dev avec des radiateurs, une zone et des commutateurs virtu
 | Autre commutateur | piloté au `cron5` suivant | piloté tout de suite |
 | `off` décoché pendant un délestage | non testé | mode alternatif, bypass conservé |
 
+### 13.26 Lot 18 (27/12/2026) : la centrale reste toujours active
+
+Corrige le point 24. `preSaveCentrale()` remet `isEnable` à 1 et l'écrit dans le log (WARNING).
+**Pas d'exception** : quand on désactive le plugin, Jeedom désactive et sauvegarde chacun de ses
+équipements, centrale comprise. Elle reste donc active en base pendant que le plugin est désactivé ;
+ses commandes sont alors sans effet, la classe du plugin n'étant plus chargée.
+
+Une centrale désactivée avant ce lot est réactivée à la mise à jour du plugin, par
+`cpCentraleCheckCmd()`.
+
+Vérifié sur jeedom-dev par une désactivation puis une réactivation complètes du plugin : les 16
+équipements retrouvent leur activation, leur visibilité, leur configuration et leurs valeurs.
+
+Piège de test : `plugin::setIsEnable()` ne se rejoue pas n'importe comment en ligne de commande.
+- La désactivation se termine par la suppression de `/tmp/jeedom/<plugin>`. Si ce dossier appartient à
+  un autre compte, `rrmdir()` appelle `sudo` et attend un mot de passe : le plugin reste à moitié
+  désactivé. Vérifier d'abord le propriétaire du dossier et limiter la durée (`timeout`).
+- Ne pas relancer une désactivation interrompue : elle écraserait `previousIsEnable`, qui sert à
+  rétablir les équipements. Mettre `active` à 0 en base, puis réactiver **dans un autre processus**
+  (`config` garde sa valeur en cache).
+- La réactivation remet le niveau de log du plugin à sa valeur par défaut.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -1030,12 +1053,13 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
 | `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire ; échéance et mode de retour choisis, refus d'une échéance passée ou d'un mode de retour inconnu ; `cpPilotageDerogationEnd()` : liste absente ou corrompue, triggers ordinaires seuls, dérogation seule ou mêlée à d'autres, date absente ou mal formée, cohérence avec la pose et l'annulation | lot 7, 21 |
 | `test_mode_reapply.php` | `cpModeReapply()` : mode retenu en manuel, auto, zone, délestage et fenêtre ouverte, zone absente ou sans mode, équipement désactivé ; `postSaveRadiateur()` : ce qui déclenche ou non une réapplication, forçage réservé à la commande du mode en cours, activation simultanée | 23 |
+| `test_centrale_active.php` | `preSaveCentrale()` : désactivation annulée avec un avertissement, sans exception ; `cpCentraleCheckCmd()` : centrale désactivée en base réactivée, pas de sauvegarde inutile sinon | 24 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 176 tests répartis en 12 suites.
+Total : 181 tests répartis en 13 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.
