@@ -1982,6 +1982,24 @@ class centralepilote extends eqLogic {
     }
 
     /**---------------------------------------------------------------------------
+     * Method : save()
+     * Description :
+     *   eqLogic::save() refuse déjà un nom vide, mais avec le contenu complet de
+     *   l'objet dans le message. Même refus ici, avec un message lisible.
+     * Parameters :
+     *   $_direct : cf. eqLogic::save()
+     * Returned value : cf. eqLogic::save()
+     * ---------------------------------------------------------------------------
+     */
+    public function save($_direct = false) {
+      if (trim($this->getName()) == '') {
+        throw new Exception(__("Le nom de l'équipement ne peut pas être vide.", __FILE__));
+      }
+      return parent::save($_direct);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : remove()
      * Description :
      *   eqLogic::remove() supprime toutes les commandes de l'équipement AVANT

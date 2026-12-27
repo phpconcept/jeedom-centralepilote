@@ -265,6 +265,13 @@ Release v2.0.1 (en développement) :
     rester bloqué dans un mode qui venait d'être décoché.
   - L'équipement « centrale » ne peut plus être désactivé, ce qui rendait le délestage
     impossible. S'il l'était, il est réactivé à la mise à jour du plugin.
+  - L'assistant de sélection d'une température remplace l'ancienne valeur, au lieu de s'y ajouter.
+- Améliorations :
+  - La configuration d'un radiateur signale les modes qui n'ont pas de commande valide, par
+    exemple quand les commandes du commutateur ne s'appellent pas « On » et « Off ».
+  - Un message explique pourquoi le programme par défaut ne peut pas être modifié. Les
+    changements restent à l'écran et peuvent être dupliqués.
+  - Message plus clair quand le nom d'un équipement est vide.
 
 Release v2.0.0 :
 - Nouveautés :

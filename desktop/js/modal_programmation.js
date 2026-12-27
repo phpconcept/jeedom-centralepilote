@@ -94,6 +94,13 @@ function cp_mode_change_selected(p_mode) {
 
 $(".cp_mode_save").off('click').on('click', function () {
 
+  // ----- Programme par défaut : refusé aussi côté serveur, mais sans message. La
+  //       saisie reste à l'écran, pour pouvoir la dupliquer.
+  if ($("#cp_prog_id").val() == '0') {
+    $('#div_alert').showAlert({message: "{{Le programme par défaut ne peut pas être modifié. Pour garder vos changements, utilisez le bouton Dupliquer.}}", level: 'warning'});
+    return;
+  }
+
   v_result = cp_prog_update_agenda();
   
   //alert('Save');

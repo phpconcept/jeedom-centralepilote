@@ -110,6 +110,10 @@ Bon mais c'est juste pour que ce soit joli à l'affichage ...
 ?>
 
 
+<!-- Fenêtre « Configuration avancée » de Jeedom : bouton Supprimer caché quand la centrale est
+     affichée (media='all', cf. cp_centrale_display_init()) -->
+<style id="cp_style_centrale" media="not all">#bt_eqLogicConfigureRemove { display: none !important; }</style>
+
 <div class="col-xs-12 eqLogic" style="display: none;">
 		<div class="input-group pull-right" style="display:inline-flex">
 			<span class="input-group-btn">
