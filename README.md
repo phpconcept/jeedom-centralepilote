@@ -265,6 +265,9 @@ Release v2.0.1 (en développement) :
     rester bloqué dans un mode qui venait d'être décoché.
   - L'équipement « centrale » ne peut plus être désactivé, ce qui rendait le délestage
     impossible. S'il l'était, il est réactivé à la mise à jour du plugin.
+  - Une température de référence saisie en chiffres (par exemple 18), dans un radiateur ou une
+    zone, pouvait être prise pour un numéro de commande et déclencher l'équipement correspondant
+    à chaque affichage du widget. Un nombre est maintenant toujours une température.
   - L'assistant de sélection d'une température remplace l'ancienne valeur, au lieu de s'y ajouter.
 - Améliorations :
   - La configuration d'un radiateur signale les modes qui n'ont pas de commande valide, par

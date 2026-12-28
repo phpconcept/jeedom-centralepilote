@@ -408,6 +408,7 @@ au test du §12.2.
 | 23 | Changer les modes alternatifs, les modes supportés ou le commutateur d'un radiateur n'appliquait pas le résultat. Les modes alternatifs n'étaient pas surveillés du tout. Pour les modes supportés, `cpPilotageChangeTo()` s'arrêtait aussitôt hors zone, le pilotage demandé étant déjà le pilotage courant. En manuel, le radiateur restait bloqué dans l'ancien mode ; en auto, il se corrigeait au `cron5` suivant. | **Corrigé** (lot 17, §13.25) |
 | 24 | La centrale pouvait être désactivée depuis « Configuration avancée ». Jeedom refuse alors ses commandes : plus de délestage possible. | **Corrigé** (lot 18, §13.26) |
 | 25 | Interface : l'assistant de température ajoutait la commande à l'ancienne valeur ; un nom vide affichait le contenu interne de l'objet ; modifier le programme par défaut était refusé sans le dire ; des commandes `On` / `Off` introuvables n'étaient signalées que dans le log, à l'exécution. | **Corrigé** (lot 19, §13.27) |
+| 26 | Une température de référence saisie en chiffres (`18`) était prise pour l'id d'une commande : `cmd::byId('18')->execCmd()`. Si la commande n° 18 est une action, elle était **exécutée à chaque affichage du widget** ; si c'est une info, sa valeur remplaçait la température. | **Corrigé** (lot 20, §13.28) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -1026,6 +1027,21 @@ Corrige le point 25.
 Limite du dernier point : la même fenêtre ouverte depuis le dashboard ou l'analyse des équipements
 garde son bouton, le code du plugin n'y étant pas chargé. La suppression reste refusée (§13.13).
 
+### 13.28 Lot 20 (27/12/2026) : un nombre est une température, pas une commande
+
+Corrige le point 26, trouvé lors de la revue de code du 27/12/2026.
+
+`cpEqGetTemperatureCible()` teste d'abord si la valeur est un nombre (point ou virgule). Sinon, elle
+doit être une référence `#id#`, résolue par `cpCmdInfoFromRef()`, qui **refuse les commandes action** :
+`execCmd()` lit une info mais exécute une action. `cpEqGetTemperatureActuelle()` et
+`cpEqGetTemperatureActuelleCmdId()` passent par la même méthode.
+
+Au passage, une commande info valant `0` donne bien 0 °C : sous PHP 7, `0 == ''` est vrai et la valeur
+de la centrale la remplaçait.
+
+**Règle : ne jamais appeler `execCmd()` sur une commande choisie par l'utilisateur sans avoir vérifié
+son type.**
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -1071,12 +1087,13 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_mode_reapply.php` | `cpModeReapply()` : mode retenu en manuel, auto, zone, délestage et fenêtre ouverte, zone absente ou sans mode, équipement désactivé ; `postSaveRadiateur()` : ce qui déclenche ou non une réapplication, forçage réservé à la commande du mode en cours, activation simultanée | 23 |
 | `test_centrale_active.php` | `preSaveCentrale()` : désactivation annulée avec un avertissement, sans exception ; `cpCentraleCheckCmd()` : centrale désactivée en base réactivée, pas de sauvegarde inutile sinon | 24 |
 | `test_js_interface.php` | JavaScript sous node avec un faux DOM : l'assistant remplace une température et insère dans un statut ; `cp_modes_sans_commande()` ; sauvegarde du programme par défaut refusée. Suite ignorée si `node` est absent. | 25 |
+| `test_temperature.php` | `cpEqGetTemperatureCible()` : nombre jamais pris pour un id, virgule, commande info, valeur 0, sans valeur, supprimée ; `cpEqGetTemperatureActuelle()` ; une commande action n'est jamais exécutée | 26 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 182 tests répartis en 14 suites.
+Total : 197 tests répartis en 15 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.

@@ -4525,6 +4525,28 @@ class centralepilote extends eqLogic {
     /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
+     * Method : cpCmdInfoFromRef()
+     * Description :
+     *   Retrouve la commande info désignée par une référence '#id#'. Une commande
+     *   action est refusée : execCmd() l'exécuterait au lieu de lire une valeur.
+     * Parameters :
+     *   $p_ref : référence, '#id#' ou 'id'
+     * Returned value : la commande info, ou null
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpCmdInfoFromRef($p_ref) {
+      if (!preg_match('/^\s*#?(\d+)#?\s*$/', $p_ref, $v_match)) {
+        return(null);
+      }
+      $v_cmd = cmd::byId($v_match[1]);
+      if (!is_object($v_cmd) || ($v_cmd->getType() != 'info')) {
+        return(null);
+      }
+      return($v_cmd);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpEqGetTemperatureCible()
      * Description :
      *   Get the target temperature for the mode $p_mode, or if $p_mode = '' 
@@ -4547,10 +4569,14 @@ class centralepilote extends eqLogic {
       
       // ----- Get target temperature for the mode for this radiateur / zone
       $v_value = '';      
-      if (($v_virtual_cmd = $this->cpGetConf($v_type.'_temperature_'.$v_mode)) != '') {
-      
-        $cmd = cmd::byId(str_replace('#', '', $v_virtual_cmd));
-        if (is_object($cmd)) {
+      if (($v_virtual_cmd = trim($this->cpGetConf($v_type.'_temperature_'.$v_mode))) != '') {
+        // ----- Un nombre est une température, jamais l'id d'une commande : '18' ne doit
+        //       pas désigner (et encore moins exécuter) la commande n° 18
+        $v_nombre = str_replace(',', '.', $v_virtual_cmd);
+        if (is_numeric($v_nombre)) {
+          $v_value = $v_nombre;
+        }
+        else if (is_object($cmd = centralepilote::cpCmdInfoFromRef($v_virtual_cmd))) {
           $v_value = $cmd->execCmd();
         }
         else {
@@ -4559,7 +4585,7 @@ class centralepilote extends eqLogic {
       }
       
       // ----- Get target temperature for the mode globally at the centrale level
-      if ($v_value == '') {
+      if (($v_value === '') || ($v_value === null)) {
         $v_value = centralepilote::cpCentraleGetConfig('temperature_'.$v_mode);
       }
 
@@ -4593,7 +4619,7 @@ class centralepilote extends eqLogic {
       }
       //centralepilote::log('debug',  "Virtual temp ".$v_virtual_cmd." ");
       
-      $cmd = cmd::byId(str_replace('#', '', $v_virtual_cmd));
+      $cmd = centralepilote::cpCmdInfoFromRef($v_virtual_cmd);
       if (!is_object($cmd)) {        
         return('');
       }
@@ -4624,13 +4650,12 @@ class centralepilote extends eqLogic {
       }
       //centralepilote::log('debug',  "Virtual temp ".$v_virtual_cmd." ");
       
-      $v_cmd_id = str_replace('#', '', $v_virtual_cmd);
-      $cmd = cmd::byId($v_cmd_id);
+      $cmd = centralepilote::cpCmdInfoFromRef($v_virtual_cmd);
       if (!is_object($cmd)) {        
         return('');
       }
       
-      return($v_cmd_id);
+      return($cmd->getId());
     }
     /* -------------------------------------------------------------------------*/
 
