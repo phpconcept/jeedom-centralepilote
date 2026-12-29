@@ -4190,8 +4190,35 @@ class centralepilote extends eqLogic {
     /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
+     * Method : cpTimestampLire()
+     * Description :
+     *   Lit une heure reçue de l'extérieur (scénario, widget), attendue en timestamp
+     *   Unix. A appeler avant date() : en PHP 8, un texte y provoque une erreur fatale.
+     * Parameters :
+     *   $p_valeur : valeur reçue
+     * Returned value : le timestamp (entier), 0 si rien n'est demandé (vide ou 0),
+     *   false si la valeur n'est pas un timestamp
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpTimestampLire($p_valeur) {
+      if ($p_valeur === null) {
+        return(0);
+      }
+      if (!is_scalar($p_valeur)) {
+        return(false);
+      }
+      $v_texte = trim((string)$p_valeur);
+      if ($v_texte === '') {
+        return(0);
+      }
+      return(preg_match('/^\d+(\.\d+)?$/', $v_texte) ? (int)(float)$v_texte : false);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpPilotageSetTriggerTime()
      * Description :
+     *   Une heure absente ou invalide est refusée, avec un avertissement.
      * Parameters :
      *   $p_trigger_time : UNix timestamp
      * Returned value : 
@@ -4222,6 +4249,13 @@ class centralepilote extends eqLogic {
         centralepilote::log('debug',  "Equipement '".$this->getName()."' invalid mode for trigger.");
         return;
       }
+
+      // ----- Heure illisible : rien n'est programmé
+      $v_time = centralepilote::cpTimestampLire($p_trigger_time);
+      if (!$v_time) {
+        centralepilote::log('warning', "Equipement '".$this->getName()."' : heure de changement programmé invalide (".json_encode($p_trigger_time)."), timestamp Unix attendu. Demande refusée.");
+        return;
+      }
       
       // ----- Get existing trigger list
       $v_trigger_list = $this->cpGetConf('trigger_list');
@@ -4233,7 +4267,7 @@ class centralepilote extends eqLogic {
       }
 
       // ----- Format date from mUNIX time      
-      $v_date = date("Y-m-d-H-i", $p_trigger_time);        
+      $v_date = date("Y-m-d-H-i", $v_time);
       //centralepilote::log('debug', "date:".date("Y-m-d-H-i").", trigger date:".$v_date);
       
       // ----- Add new trigger
@@ -4308,7 +4342,7 @@ class centralepilote extends eqLogic {
         centralepilote::log('debug', "Current trigger list : '".print_r($v_trigger_list,true)."'");
         
         // ----- Look for not empty list
-        if ((sizeof($v_trigger_list) == 0) || (!isset($v_trigger_list[$p_id]))) {
+        if (!is_array($v_trigger_list) || !isset($v_trigger_list[$p_id])) {
           centralepilote::log('debug', "No trigger with this id for this device.");
           return;
         }
@@ -4340,7 +4374,8 @@ class centralepilote extends eqLogic {
      *   temporisation de sortie, où la demande manuelle met fin au délestage).
      * Parameters :
      *   $p_mode : mode de la dérogation ('confort', 'eco', ...)
-     *   $p_end : échéance (timestamp) ; 0 pour la calculer d'après le programme
+     *   $p_end : échéance (timestamp) ; 0 pour la calculer d'après le programme.
+     *     Une valeur illisible donne un avertissement, et l'échéance est calculée.
      *   $p_mode_retour : mode appliqué à l'échéance ('auto' ou un mode de pilotage)
      * Returned value : true si la dérogation est posée, false sinon
      * ---------------------------------------------------------------------------
@@ -4380,12 +4415,17 @@ class centralepilote extends eqLogic {
       }
 
       // ----- Échéance demandée, sinon calculée d'après le programme de l'équipement
-      if ($p_end > 0) {
-        if ($p_end <= time()) {
+      //       A lire avant d'appliquer le mode : une erreur plus loin laisserait
+      //       l'équipement dans ce mode sans retour prévu.
+      $v_end = centralepilote::cpTimestampLire($p_end);
+      if ($v_end === false) {
+        centralepilote::log('warning', "Equipement '".$this->getName()."' : heure de fin de dérogation invalide (".json_encode($p_end)."), timestamp Unix attendu. Fin calculée d'après le programme.");
+      }
+      if ($v_end > 0) {
+        if ($v_end <= time()) {
           centralepilote::log('info', "Equipement '".$this->getName()."' : échéance de dérogation déjà passée, demande refusée.");
           return(false);
         }
-        $v_end = $p_end;
       }
       else {
         $v_end = centralepilote::cpProgDerogationEndTime($this->cpGetConf('programme_id'));

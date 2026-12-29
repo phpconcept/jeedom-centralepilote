@@ -258,6 +258,13 @@ De plus, à partir du moment où le délestage n'est plus actif, il est possible
 
 ### Change Logs
 
+Release v2.0.2 (en développement) :
+- Bug corrections :
+  - Avec PHP 8 (Debian 12), une dérogation demandée par un scénario avec une heure de fin
+    invalide laissait le radiateur dans le mode demandé, sans retour prévu. La fin est maintenant
+    calculée d'après le programme, avec un avertissement dans le log.
+  - Un changement programmé demandé avec une heure invalide est refusé, avec un avertissement.
+
 Release v2.0.1-beta :
 - Bug corrections :
   - Changer les modes supportés, un mode alternatif ou le commutateur d'un radiateur

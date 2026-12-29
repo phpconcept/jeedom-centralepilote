@@ -420,6 +420,7 @@ au test du §12.2.
 | 27 | Un ordre refusé (commutateur désactivé, absent ou en erreur) était perdu en manuel, en zone manuelle et en délestage : le pilotage était mis à jour, pas le mode, et rien ne le retentait. Redemander le même mode ne faisait rien. Un délestage pouvait donc laisser un radiateur chauffer. | **Corrigé** (lot 21, §13.29) |
 | 28 | Quatre cas d'enchaînement : un radiateur en zone, désactivé pendant un délestage, restait délesté à sa réactivation ; les radiateurs d'une zone désactivée restaient figés et refusaient les ordres ; la remise à `normal` de la centrale rallumait le chauffage fenêtre ouverte ; une fin de dérogation effaçait un trigger ordinaire posé à la même minute. | **Corrigé** (lot 22, §13.30) |
 | 29 | Interface : un nom de programme contenant `"` bloquait le widget de tous les équipements en auto, `;` et `\|` abîmaient la liste ; « Auto » disparaissait du panneau horloge après un aller-retour vers « Jusqu'à » (défaut du lot 12) ; « Annuler » sur le choix d'un équipement natif pouvait garder le premier de la liste ; `programme_select` avec un programme supprimé basculait sur le programme par défaut sans le dire. | **Corrigé** (lot 23, §13.31) |
+| 30 | PHP 8 : une heure illisible (`demain`) passée à `date()` provoque une erreur fatale. Dans une dérogation, elle arrivait **après** l'application du mode : l'équipement y restait sans retour prévu. PHP 7.4 donnait un simple avertissement. | **Corrigé** (lot 25, §13.33) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -1130,6 +1131,22 @@ Corrige le point 29, et termine la revue de code du 27/12/2026 (points 26 à 29)
 À vérifier sur du matériel réel avant la 2.0.1 : les lots 17, 21 et 22 changent le moment où les ordres
 partent, et n'ont été testés que sur des commutateurs virtuels.
 
+### 13.33 Lot 25 (29/12/2026) : compatibilité PHP 8, ouverture de la 2.0.2
+
+Ouvre la version `2.0.2-dev`, pour que `dev` ne porte pas le numéro d'une version déjà taguée. Aucune
+migration. Corrige le point 30.
+
+| Sujet | Choix |
+|---|---|
+| Heure reçue de l'extérieur | `cpTimestampLire()` rend le timestamp, `0` si rien n'est demandé, `false` si la valeur est illisible. À utiliser avant tout `date()` sur une valeur de scénario ou de widget. |
+| Dérogation | Heure illisible : WARNING, et fin calculée d'après le programme. L'heure est lue **avant** d'appliquer le mode. |
+| Changement programmé | Heure absente ou illisible : WARNING, rien n'est programmé. PHP 7.4 posait un trigger sans date valable. |
+| `cpPilotageRemoveTrigger()` | `is_array()` au lieu de `sizeof()`, qui refuse un texte en PHP 8. Protection seulement : Jeedom rend déjà la valeur par défaut pour une clé vide. |
+
+**Contrôle sous PHP 8.3** (version 2.0.1-beta, hors Jeedom) : syntaxe des 38 fichiers, suites de tests sans
+avertissement, analyse PHPStan de niveau 5 avec le cœur 4.6.1, sans régression entre 7.4 et 8.3. **Non
+couvert** : un vrai Jeedom sous PHP 8 (widgets, base, mise à jour du plugin).
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -1171,20 +1188,20 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_mode_code.php` | `cpModeGetFromCmd()` et `cpModeGetCodeFromName()` : priorité de `mode_code`, repli sur `etat`, équipement neuf, langue changée avec et sans `mode_code` | 4, 16 |
 | `test_triggers.php` | `cpEqClockTriggerTick()` : trigger échu, à venir, `time` absent, `mode` absent, type inconnu, valeur non tabulaire | C23 |
 | `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
-| `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire ; échéance et mode de retour choisis, refus d'une échéance passée ou d'un mode de retour inconnu ; `cpPilotageDerogationEnd()` : liste absente ou corrompue, triggers ordinaires seuls, dérogation seule ou mêlée à d'autres, date absente ou mal formée, cohérence avec la pose et l'annulation | lot 7, 21 |
+| `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire ; échéance et mode de retour choisis, refus d'une échéance passée ou d'un mode de retour inconnu ; `cpPilotageDerogationEnd()` : liste absente ou corrompue, triggers ordinaires seuls, dérogation seule ou mêlée à d'autres, date absente ou mal formée, cohérence avec la pose et l'annulation | lot 7, 21, 30 |
 | `test_mode_reapply.php` | `cpModeReapply()` : mode retenu en manuel, auto, zone, délestage et fenêtre ouverte, zone absente ou sans mode, équipement désactivé ; `postSaveRadiateur()` : ce qui déclenche ou non une réapplication, forçage réservé à la commande du mode en cours, activation simultanée | 23 |
 | `test_centrale_active.php` | `preSaveCentrale()` : désactivation annulée avec un avertissement, sans exception ; `cpCentraleCheckCmd()` : centrale désactivée en base réactivée, pas de sauvegarde inutile sinon | 24 |
 | `test_js_interface.php` | JavaScript sous node avec un faux DOM : l'assistant remplace une température et insère dans un statut ; `cp_modes_sans_commande()` ; sauvegarde du programme par défaut refusée ; « Auto » dans le panneau horloge des deux widgets ; choix, validation et annulation d'un équipement natif. Suite ignorée si `node` est absent. | 25 |
 | `test_temperature.php` | `cpEqGetTemperatureCible()` : nombre jamais pris pour un id, virgule, commande info, valeur 0, sans valeur, supprimée ; `cpEqGetTemperatureActuelle()` ; une commande action n'est jamais exécutée | 26 |
 | `test_ordre_perdu.php` | `cpRefresh()` : nouvelle tentative d'un ordre non exécuté, avec ou sans statut, sans réappliquer l'ancien mode ; `cpPilotageChangeTo()` : demande manuelle répétée | 27 |
-| `test_bypass_zone.php` | Fenêtre ouverte avant ou pendant un délestage, fermeture, temporisation ; zone désactivée : mode gardé, dérogation vers hors-gel, message différé et unique, triggers retirés, radiateur délesté ; fin de dérogation et trigger à la même minute | 28 |
+| `test_bypass_zone.php` | Fenêtre ouverte avant ou pendant un délestage, fermeture, temporisation ; zone désactivée : mode gardé, dérogation vers hors-gel, message différé et unique, triggers retirés, radiateur délesté ; fin de dérogation et trigger à la même minute ; heure de trigger illisible, retrait dans une liste absente | 28, 30 |
 | `test_programme.php` | `cpProgNomValide()`, `cpProgValueList()` et `cpProgSave()` : caractères remplacés, un élément par programme ; `cpPilotageProgDemande()` : programme inexistant, programme gardé et message | 29 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 248 tests répartis en 18 suites.
+Total : 267 tests répartis en 18 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.

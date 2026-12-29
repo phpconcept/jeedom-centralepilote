@@ -21,7 +21,8 @@ cp_build_class('
   public function getId() { return $this->id; }
   public function cpModeGetFromCmd() { return "confort"; }
   public $appels = array();
-  public static function log($l, $m) {}
+  public static $logs = array();
+  public static function log($l, $m) { self::$logs[] = "[$l] $m"; }
   public static function cpPilotageExist($m) { return true; }
   public static function cpRadList($f = array()) {
     return array_values(array_filter(eqLogic::$eq, function ($e) use ($f) {
@@ -42,7 +43,7 @@ cp_build_class('
   public function cpModeChangeTo($m, $f = false) { $this->appels[] = "mode:".$m; }
   public function cpPilotageChangeTo($m, $f = false, $man = false) { $this->appels[] = "pilotage:".$m; }
 ', array('cpPilotageChangeToBypass', 'cpPilotageExitFromBypass', 'cpPilotageOpenWindowSwap', 'cpPilotageIsZone',
-         'cpZoneDesactiveeATraiter', 'cpZoneDesactiveeCheck', 'cpZoneDesactiveeReprise', 'cpEqChangeToDisable', 'cpRadHorsZoneList', 'cpPilotageSetTriggerTime'));
+         'cpZoneDesactiveeATraiter', 'cpZoneDesactiveeCheck', 'cpZoneDesactiveeReprise', 'cpEqChangeToDisable', 'cpRadHorsZoneList', 'cpPilotageSetTriggerTime', 'cpPilotageRemoveTrigger', 'cpTimestampLire'));
 
 function eq(array $p_conf = array(), $p_nom = 'R', $p_type = 'radiateur') {
   $e = new centralepilote();
@@ -115,5 +116,25 @@ $e = eq(); $e->cpPilotageSetTriggerTime('auto', $t, true); $e->cpPilotageSetTrig
 cp_test::eq('dérogation posée avant : même résultat', array($k=>'off', $k.'-d'=>'auto:d'), modes($e));
 $e = eq(); $e->cpPilotageSetTriggerTime('off', $t); $e->cpPilotageSetTriggerTime('eco', $t);
 cp_test::eq('deux changements programmés : le second remplace le premier, comme avant', array($k=>'eco'), modes($e));
+
+cp_test::suite('Heure de changement programmé (PHP 8 : date() refuse un texte)');
+foreach (array('texte'=>'demain', 'heure'=>'12:30', 'vide'=>'', 'zéro'=>0, 'null'=>null) as $v_nom => $v_val) {
+  $e = eq(array('trigger_list'=>array('x'=>array('type'=>'trigger_time', 'mode'=>'eco', 'time'=>'x')))); centralepilote::$logs = array();
+  $e->cpPilotageSetTriggerTime('off', $v_val);
+  cp_test::eq($v_nom.' -> refusée avec un avertissement, liste intacte', array(array('x'), 1),
+    array(array_keys($e->cpGetConf('trigger_list')), count(preg_grep('/^\[warning\]/', centralepilote::$logs))));
+}
+$e = eq(); $e->cpPilotageSetTriggerTime('off', (string)$t);
+cp_test::eq('timestamp en texte -> accepté', array($k=>'off'), modes($e));
+$e = eq(); $e->cpPilotageSetTriggerTime('off', $t.'.5');
+cp_test::eq('timestamp décimal -> accepté', array($k=>'off'), modes($e));
+
+cp_test::suite('cpPilotageRemoveTrigger : liste absente');
+foreach (array('vide'=>array(), 'texte'=>'', 'null'=>null) as $v_nom => $v_val) {
+  $e = eq(); $e->conf['trigger_list'] = $v_val; $e->cpPilotageRemoveTrigger('x');
+  cp_test::eq($v_nom.' -> rien', $v_val, $e->conf['trigger_list']);
+}
+$e = eq(); $e->cpPilotageSetTriggerTime('off', $t); $e->cpPilotageRemoveTrigger($k);
+cp_test::eq('trigger existant -> retiré', array(), $e->cpGetConf('trigger_list'));
 
 exit(cp_test::bilan());

@@ -29,7 +29,7 @@ cp_build_class('
     if ($d) $l[$k]["derogation"] = 1;
     $this->conf["trigger_list"] = $l;
   }
-', array('cpPilotageTempChangeTo', 'cpPilotageDerogationCancel', 'cpEqClockTriggerTick', 'cpPilotageDerogationEnd'));
+', array('cpTimestampLire', 'cpPilotageTempChangeTo', 'cpPilotageDerogationCancel', 'cpEqClockTriggerTick', 'cpPilotageDerogationEnd'));
 
 function eq(array $p_triggers = array()) {
   $e = new centralepilote();
@@ -142,6 +142,24 @@ cp_test::eq('après cpPilotageTempChangeTo(), l\'échéance est lisible',
 
 $e->cpPilotageDerogationCancel();
 cp_test::eq('après annulation, plus aucune échéance', 0, $e->cpPilotageDerogationEnd());
+
+cp_test::suite('cpPilotageTempChangeTo : échéance illisible (erreur fatale en PHP 8)');
+foreach (array('texte'=>'demain', 'heure'=>'12:30', 'tableau'=>array(1), 'négatif'=>'-5') as $v_nom => $v_val) {
+  $e = eq();
+  $v_ok = $e->cpPilotageTempChangeTo('confort', $v_val);
+  cp_test::eq($v_nom.' -> dérogation posée, fin calculée d\'après le programme, un avertissement',
+    array(true, array('pilotage:confort:manuel', 'trigger:auto:'.$fin.':derogation'), 1),
+    array($v_ok, $e->appels, count(preg_grep('/^\[warning\]/', centralepilote::$logs))));
+}
+foreach (array('vide'=>'', 'zéro'=>'0', 'null'=>null) as $v_nom => $v_val) {
+  $e = eq();
+  $e->cpPilotageTempChangeTo('confort', $v_val);
+  cp_test::eq($v_nom.' -> fin calculée, sans avertissement', array($cle_fin, 0),
+    array(implode(',', cles($e)), count(preg_grep('/^\[warning\]/', centralepilote::$logs))));
+}
+$e = eq();
+$e->cpPilotageTempChangeTo('confort', (string)(time() + 5000));
+cp_test::eq('timestamp en texte -> accepté', 1, count(cles($e)));
 
 cp_test::suite('cpPilotageTempChangeTo : échéance et mode de retour choisis');
 
