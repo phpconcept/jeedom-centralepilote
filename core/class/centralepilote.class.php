@@ -699,6 +699,11 @@ class centralepilote extends eqLogic {
         $v_info_obj->name = __("Programme", __FILE__)." ".$p_id;
       }
       
+      $v_info_obj->name = centralepilote::cpProgNomValide($v_info_obj->name);
+      if (isset($v_info_obj->short_name)) {
+        $v_info_obj->short_name = centralepilote::cpProgNomValide($v_info_obj->short_name);
+      }
+      
       // ----- Look if existing prog : This a save
       if (isset($v_prog_list[$p_id])) {
         //message::add('centralepilote',  date("s").':Prog already exists' );
@@ -763,6 +768,38 @@ class centralepilote extends eqLogic {
       }
 
       return($v_prog);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgExist()
+     * Description :
+     *   Indique si un programme existe. cpProgLoad() ne le dit pas : elle rend le
+     *   programme par défaut quand l'id est inconnu.
+     * Parameters :
+     *   $p_id : id du programme
+     * Returned value : true ou false
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgExist($p_id) {
+      $v_prog_list = centralepilote::cpProgGetList();
+      return(($p_id !== '') && isset($v_prog_list[$p_id]));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgNomValide()
+     * Description :
+     *   Remplace dans un nom de programme les caractères qui ont un sens ailleurs :
+     *   ';' et '|' séparent les éléments de la liste des programmes, '"' et '\' cassent
+     *   la chaîne JavaScript du widget où cette liste est insérée.
+     * Parameters :
+     *   $p_nom : nom saisi
+     * Returned value : nom utilisable
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgNomValide($p_nom) {
+      return(str_replace(array('"', ';', '|', '\\'), array("'", ',', '-', '/'), $p_nom));
     }
     /* -------------------------------------------------------------------------*/
 
@@ -939,7 +976,8 @@ class centralepilote extends eqLogic {
         else {
           $v_name = $v_prog['name'];
         }
-        $v_str_list[] = $v_prog['id'].'|'.$v_name;
+        // ----- Aussi à la lecture, pour les programmes enregistrés avant le lot 23
+        $v_str_list[] = $v_prog['id'].'|'.centralepilote::cpProgNomValide($v_name);
       }
       
       $v_str = implode(';', $v_str_list);
@@ -4438,6 +4476,31 @@ class centralepilote extends eqLogic {
 
 
     /**---------------------------------------------------------------------------
+     * Method : cpPilotageProgDemande()
+     * Description :
+     *   Changement de programme demandé par une commande (widget, scénario). Si le
+     *   programme n'existe plus, l'équipement garde le sien et l'utilisateur est prévenu :
+     *   un scénario périmé ne doit pas changer le chauffage.
+     * Parameters :
+     *   $p_id : id du programme demandé
+     * Returned value : true si le changement est fait, false sinon
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageProgDemande($p_id) {
+      if (centralepilote::cpProgExist($p_id)) {
+        $this->cpPilotageProgSelect($p_id);
+        return(true);
+      }
+      $v_message = sprintf(__("Equipement '%s' : le programme demandé (id '%s') n'existe pas, le programme '%s' est conservé. Vérifier les scénarios qui l'utilisent.", __FILE__), $this->getName(), $p_id, centralepilote::cpProgGetName($this->cpGetConf('programme_id')));
+      centralepilote::log('warning', $v_message);
+      message::add('centralepilote', $v_message);
+      // ----- Le widget a pu afficher le programme demandé
+      $this->refreshWidget();
+      return(false);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpPilotageProgSelect()
      * Description :
      * Parameters :
@@ -5513,7 +5576,7 @@ class centralepiloteCmd extends cmd {
 		if ($v_logical_id == 'programme_select') {
           centralepilotelog::log('debug', 'Options : '.json_encode($_options).' !');
           if (isset($_options['select'])) {
-			$eqLogic->cpPilotageProgSelect($_options['select']);
+			$eqLogic->cpPilotageProgDemande($_options['select']);
           }
           else {
             centralepilotelog::log('warning', "Missing option 'select' while receiving command '".$v_logical_id."'."); 

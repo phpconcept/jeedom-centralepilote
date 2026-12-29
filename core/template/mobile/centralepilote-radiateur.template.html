@@ -434,9 +434,20 @@
           $(v_eq + '.cp_trigger_mode_retour option[value="#cmd_auto_logicalid#"]').prop('selected', true);
         }
 
+        // ----- Échéance proposée : la prochaine transition, si elle est dans la liste
+        if ('#derogation_defaut_h#' != '') {
+          var v_val = (parseInt('#derogation_defaut_h#') * 60) + parseInt('#derogation_defaut_m#');
+          var v_opt = $(v_eq + '.cp_trigger_time option[value="' + v_val + '"]');
+          if (v_opt.length > 0) {
+            v_opt.prop('selected', true);
+          }
+        }
+      }
+
       // ----- 'auto' n'est pas une dérogation : c'est le mode de retour. On ne le
       //       propose donc pas ici, plutôt que de le refuser après coup. Il reste
-      //       offert pour un changement programmé, où il a un sens.
+      //       offert pour un changement programmé, où il a un sens : bloc à garder hors
+      //       du 'if (p_derog)' ci-dessus. A faire après la copie de la liste.
       var v_mode_sel = $(v_eq + '.cp_trigger_mode');
       if (p_derog) {
         var v_opt_auto = v_mode_sel.find('option[value="#cmd_auto_logicalid#"]');
@@ -450,15 +461,6 @@
       else if (g_cp_opt_auto_#uid# != null) {
         v_mode_sel.append(g_cp_opt_auto_#uid#);
         g_cp_opt_auto_#uid# = null;
-      }
-        // ----- Échéance proposée : la prochaine transition, si elle est dans la liste
-        if ('#derogation_defaut_h#' != '') {
-          var v_val = (parseInt('#derogation_defaut_h#') * 60) + parseInt('#derogation_defaut_m#');
-          var v_opt = $(v_eq + '.cp_trigger_time option[value="' + v_val + '"]');
-          if (v_opt.length > 0) {
-            v_opt.prop('selected', true);
-          }
-        }
       }
     }
 

@@ -682,10 +682,12 @@ function cp_fp_device_list_open(p_id='') {
         }
       }
     
+      // ----- Equipement actuel absent de la liste (ou champ vide) : ne rien présélectionner
+      if (v_html.indexOf('" selected>') == -1) {
+        v_html = '<option value="" selected>{{Choisir ...}}</option>'+v_html;
+      }
       $('#cp_fp_device_list').html(v_html);
-      
-      // ----- Copie de suite celui affiché dans la selection
-      $('#cp_fp_device_selected').val($('#cp_fp_device_list').val());
+      // ----- Le champ n'est modifié qu'au choix ou à la validation : 'Annuler' le laisse tel quel
 
     }
   });
@@ -704,7 +706,10 @@ function cp_fp_device_change(event) {
 
 function cp_fp_device_select(p_value) {
   //alert('target :'+event.target.value);
-  $('#cp_fp_device_selected').val(p_value);
+  // ----- 'Choisir ...' validé tel quel : garder la valeur actuelle
+  if (p_value != '') {
+    $('#cp_fp_device_selected').val(p_value);
+  }
   
   $('#cp_fp_device_selected').show();
   $('#cp_fp_device_list_open_span').show();

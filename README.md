@@ -281,6 +281,13 @@ Release v2.0.1 (en développement) :
   - Un radiateur en zone, désactivé pendant un délestage puis réactivé après, ne reste plus
     bloqué en délestage.
   - Une dérogation qui se termine à la même minute qu'un changement programmé ne l'efface plus.
+  - Un guillemet dans un nom de programme bloquait le widget des radiateurs en mode auto. Les
+    caractères " ; | et \ sont maintenant remplacés dans ces noms.
+  - Dans le panneau de l'horloge, « Auto » disparaissait de la liste des modes après un passage
+    par « Jusqu'à ».
+  - « Annuler » dans le choix d'un équipement fil-pilote garde bien l'équipement précédent.
+  - Un scénario qui demande un programme supprimé ne change plus le programme du radiateur : un
+    message le signale.
   - L'assistant de sélection d'une température remplace l'ancienne valeur, au lieu de s'y ajouter.
 - Améliorations :
   - La configuration d'un radiateur signale les modes qui n'ont pas de commande valide, par

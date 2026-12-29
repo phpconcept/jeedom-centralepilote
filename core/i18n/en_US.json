@@ -193,6 +193,7 @@
         "#": "#"
     },
     "plugins/centralepilote/desktop/js/centralepilote.js": {
+        "Choisir ..." : "Choose ...",
         "Confort" : "Confort",
         "Confort -1" : "Confort -1",
         "Confort -2" : "Confort -2",
@@ -254,6 +255,7 @@
         "#": "#"
     },
     "plugins/centralepilote/core/class/centralepilote.class.php": {
+        "Equipement '%s' : le programme demandé (id '%s') n'existe pas, le programme '%s' est conservé. Vérifier les scénarios qui l'utilisent." : "Device '%s': the requested program (id '%s') does not exist, program '%s' is kept. Check the scenarios using it.",
         "Zone '%s' désactivée : ses radiateurs (%s) gardent leur mode quelques minutes puis passent en Hors-Gel, sauf si un autre mode est choisi. La zone les reprendra quand elle sera réactivée." : "Zone '%s' disabled: its heaters (%s) keep their mode for a few minutes then switch to Off-Gel, unless another mode is chosen. The zone will take them back when it is enabled again.",
         "Passer en %s maintenant" : "Switch to %s now",
         "Le nom de l'équipement ne peut pas être vide." : "The equipment name cannot be empty.",

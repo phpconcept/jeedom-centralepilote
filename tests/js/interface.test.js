@@ -65,5 +65,53 @@ check('programme 0 : avertissement, rien d envoye', sauver('0'), ['alerte:warnin
 check('programme 10 : enregistre', sauver('10'), ['save:10']);
 check('nouveau programme (id vide) : enregistre', sauver(''), ['save:']);
 
+// ----- Panneau horloge : 'Auto' retire pour une derogation, remis pour un changement programme
+const nul = new Proxy(function () {}, { get: (o, k) => (k === 'length') ? 0 : () => nul });
+['dashboard', 'mobile'].forEach((v) => {
+  const tpl = fs.readFileSync(__dirname + '/../../core/template/' + v + '/centralepilote-radiateur.template.html', 'utf8');
+  let liste = ['-', 'confort', 'eco', 'auto'], retour = '';
+  global.g_cp_opt_auto_U = null;
+  global.$ = function (sel) {
+    if (sel.endsWith('.cp_trigger_mode')) return {
+      css() {}, value() {}, append(o) { liste.push(o); }, html: () => liste.join(),
+      find: () => ({ length: liste.includes('auto') ? 1 : 0, is: () => false, detach() { liste = liste.filter((m) => m != 'auto'); return 'auto'; } })
+    };
+    if (sel.endsWith('.cp_trigger_mode option')) return { not: () => ({ clone: () => liste.join() }) };
+    if (sel.endsWith('.cp_trigger_mode_retour')) return { length: retour ? 1 : 0, toggle() {}, value() {}, children: () => retour ? [1] : [], append(o) { retour = o; } };
+    if (sel.endsWith('.cp_trigger_mode_retour_div')) return { toggle() {}, html(o) { retour = o; } };
+    return nul;
+  };
+  (0, eval)(bloc(tpl, 'function cp_trigger_set_type_').replace(/#uid#/g, 'U').replace(/#cmd_auto_logicalid#/g, 'auto').replace(/#derogation_defaut_[hm]#/g, ''));
+  cp_trigger_set_type_U(true);
+  check(v + " : 'Auto' absent des modes d une derogation, present au retour", [liste.join(), retour.includes('auto')], ['-,confort,eco', true]);
+  cp_trigger_set_type_U(false);
+  check(v + " : 'Auto' de nouveau propose pour un changement programme", liste.join(), '-,confort,eco,auto');
+  cp_trigger_set_type_U(true); cp_trigger_set_type_U(true); cp_trigger_set_type_U(false); cp_trigger_set_type_U(false);
+  check(v + " : 'Auto' present une seule fois apres plusieurs bascules", liste.filter((m) => m == 'auto').length, 1);
+});
+
+// ----- Choix de l'equipement natif
+let champ = '', options = [];
+global.$ = function (sel) {
+  return {
+    hide() {}, show() {},
+    html(h) { options = [...h.matchAll(/value="([^"]*)"( selected)?/g)].map((m) => [m[1], !!m[2]]); },
+    val(x) {
+      if (sel == '#cp_fp_device_selected') { if (x === undefined) return champ; champ = x; return; }
+      const s = options.find((o) => o[1]) || options[0]; return s && s[0];
+    }
+  };
+};
+$.ajax = (o) => o.success({ state: 'ok', result: JSON.stringify([{ human_name: '[S][FP A]' }, { human_name: '[C][FP B]' }]) });
+['cp_fp_device_list_open', 'cp_fp_device_cancel_select', 'cp_fp_device_select'].forEach((f) => (0, eval)(bloc(page, 'function ' + f)));
+[['present dans la liste', '#[C][FP B]#'], ['champ vide', ''], ['absent de la liste', '#[B][Ancien]#']].forEach(([l, v]) => {
+  champ = v; cp_fp_device_list_open(v); cp_fp_device_cancel_select();
+  check('equipement ' + l + ' : Annuler garde la valeur', champ, v);
+  cp_fp_device_list_open(v); cp_fp_device_select($('#cp_fp_device_list').val());
+  check('equipement ' + l + ' : Valider sans choisir garde la valeur', champ, v);
+});
+champ = ''; cp_fp_device_list_open(''); cp_fp_device_select('#[S][FP A]#');
+check('equipement choisi : enregistre dans le champ', champ, '#[S][FP A]#');
+
 console.log('\n---- ' + ok + ' test(s) reussi(s), ' + ko + ' echec(s)');
 process.exit(ko === 0 ? 0 : 1);
