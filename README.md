@@ -258,6 +258,44 @@ De plus, à partir du moment où le délestage n'est plus actif, il est possible
 
 ### Change Logs
 
+Release v2.0.1-beta :
+- Bug corrections :
+  - Changer les modes supportés, un mode alternatif ou le commutateur d'un radiateur
+    s'applique maintenant dès la sauvegarde. Jusqu'ici, un radiateur en mode manuel pouvait
+    rester bloqué dans un mode qui venait d'être décoché.
+  - L'équipement « centrale » ne peut plus être désactivé, ce qui rendait le délestage
+    impossible. S'il l'était, il est réactivé à la mise à jour du plugin.
+  - Une température de référence saisie en chiffres (par exemple 18), dans un radiateur ou une
+    zone, pouvait être prise pour un numéro de commande et déclencher l'équipement correspondant
+    à chaque affichage du widget. Un nombre est maintenant toujours une température.
+  - Un ordre refusé parce que le commutateur était indisponible était perdu, y compris un
+    délestage. Il est maintenant retenté toutes les 5 minutes, ou en appuyant de nouveau sur le
+    bouton. L'erreur n'est signalée qu'une fois dans le log.
+  - Quand une zone est désactivée, ses radiateurs ne restent plus figés dans leur dernier mode.
+    Ils redeviennent pilotables, gardent leur mode environ 5 minutes, puis passent en Hors-Gel.
+    Le widget l'annonce, et choisir un autre mode l'annule. La zone reprend ses radiateurs quand
+    elle est réactivée. Attention : cela vaut aussi, dès la mise à jour, pour une zone déjà
+    désactivée.
+  - Un radiateur dont la fenêtre est ouverte ne se rallume plus à la fin d'un délestage, ou
+    quand la centrale est remise en mode normal. Il attend la fermeture de la fenêtre.
+  - Un radiateur en zone, désactivé pendant un délestage puis réactivé après, ne reste plus
+    bloqué en délestage.
+  - Une dérogation qui se termine à la même minute qu'un changement programmé ne l'efface plus.
+  - Un guillemet dans un nom de programme bloquait le widget des radiateurs en mode auto. Les
+    caractères " ; | et \ sont maintenant remplacés dans ces noms.
+  - Dans le panneau de l'horloge, « Auto » disparaissait de la liste des modes après un passage
+    par « Jusqu'à ».
+  - « Annuler » dans le choix d'un équipement fil-pilote garde bien l'équipement précédent.
+  - Un scénario qui demande un programme supprimé ne change plus le programme du radiateur : un
+    message le signale.
+  - L'assistant de sélection d'une température remplace l'ancienne valeur, au lieu de s'y ajouter.
+- Améliorations :
+  - La configuration d'un radiateur signale les modes qui n'ont pas de commande valide, par
+    exemple quand les commandes du commutateur ne s'appellent pas « On » et « Off ».
+  - Un message explique pourquoi le programme par défaut ne peut pas être modifié. Les
+    changements restent à l'écran et peuvent être dupliqués.
+  - Message plus clair quand le nom d'un équipement est vide.
+
 Release v2.0.0 :
 - Nouveautés :
   - Dérogation temporaire : nouvelles commandes « Confort temporaire » et « Eco

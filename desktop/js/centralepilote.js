@@ -259,6 +259,9 @@ function cp_centrale_display_init() {
   $('.cp_panel_zone').hide();
   $('.cp_panel_radiateur_zone').hide();
   $('.cp_panel_centrale').show();
+
+  // ----- La centrale ne peut pas etre supprimee : cacher le bouton du coeur
+  $('#cp_style_centrale').attr('media', 'all');
   
   /*
   // ----- Remove all other Attr
@@ -287,6 +290,10 @@ function cp_radiateur_display_init() {
   $('.cp_panel_zone').hide();
   $('.cp_panel_radiateur_zone').show();
   $('.cp_panel_centrale').hide();
+  $('#cp_style_centrale').attr('media', 'not all');
+
+  // ----- Signaler les modes supportés qui n'ont pas de commande valide
+  cp_alerte_commandes_display();
 
   // ----- Le délai de sortie de délestage est porté par la zone quand le radiateur est dans une zone
   cp_delestage_sortie_display();
@@ -312,6 +319,38 @@ function cp_radiateur_display_init() {
   ($('.eqLogicAttr[data-l1key=configuration][data-l2key='+v_mode+']').value()==1 ? $('#cp_disp_no'+v_mode+'').hide() : $('#cp_disp_no'+v_mode+'').show()); 
   
     
+}
+
+/*
+ * Modes supportés par le radiateur affiché, mais sans commande valide.
+ * C'est le cas quand le commutateur lié n'a pas de commandes nommées 'On' et
+ * 'Off' : le plugin ne les trouve pas et laisse la commande vide ou incomplète.
+ */
+function cp_modes_sans_commande() {
+  var v_noms = {'confort'   : "{{Confort}}",
+                'confort_1' : "{{Confort -1}}",
+                'confort_2' : "{{Confort -2}}",
+                'eco'       : "{{Eco}}",
+                'horsgel'   : "{{Hors-Gel}}",
+                'off'       : "{{Off}}"};
+  var v_liste = [];
+  for (var v_mode in v_noms) {
+    if ($('.eqLogicAttr[data-l1key=configuration][data-l2key=support_'+v_mode+']').value() != 1) {
+      continue;
+    }
+    // ----- Attendu : #commande# ou #commande# && #commande#
+    var v_cmd = $('.eqLogicAttr[data-l1key=configuration][data-l2key=command_'+v_mode+']').value();
+    if (!/^\s*#[^#]+#\s*(&&\s*#[^#]+#\s*)*$/.test(v_cmd)) {
+      v_liste.push(v_noms[v_mode]);
+    }
+  }
+  return v_liste;
+}
+
+function cp_alerte_commandes_display() {
+  var v_liste = cp_modes_sans_commande();
+  $('#cp_alerte_commandes_modes').text(v_liste.join(', '));
+  (v_liste.length > 0) ? $('#cp_alerte_commandes').show() : $('#cp_alerte_commandes').hide();
 }
 
 /*
@@ -343,6 +382,7 @@ function cp_zone_display_init() {
   $('.cp_panel_zone').show();
   $('.cp_panel_radiateur_zone').show();
   $('.cp_panel_centrale').hide();
+  $('#cp_style_centrale').attr('media', 'not all');
 
   // ----- Une zone porte toujours son propre délai de sortie de délestage
   $('.cp_delestage_sortie_delai').show();
@@ -430,8 +470,14 @@ $(".cp_modal_select_cmd_info").off('click').on('click', function () {
     // Dans mon element, le champ "data-input" contient le nom
     var v_textarea = $('.eqLogicAttr[data-l1key=configuration][data-l2key=' + v_elt.data('input') + ']');
     
-    // ----- Insertion de la valeur au pointeur courant
-    v_textarea.atCaret('insert', result.human);
+    // ----- Une température est une valeur unique : la commande remplace l'ancienne.
+    //       Un statut est une expression : la commande s'insère au pointeur courant.
+    if (v_elt.data('input').indexOf('temperature') != -1) {
+      v_textarea.value(result.human);
+    }
+    else {
+      v_textarea.atCaret('insert', result.human);
+    }
   });
 });
 
@@ -636,10 +682,12 @@ function cp_fp_device_list_open(p_id='') {
         }
       }
     
+      // ----- Equipement actuel absent de la liste (ou champ vide) : ne rien présélectionner
+      if (v_html.indexOf('" selected>') == -1) {
+        v_html = '<option value="" selected>{{Choisir ...}}</option>'+v_html;
+      }
       $('#cp_fp_device_list').html(v_html);
-      
-      // ----- Copie de suite celui affiché dans la selection
-      $('#cp_fp_device_selected').val($('#cp_fp_device_list').val());
+      // ----- Le champ n'est modifié qu'au choix ou à la validation : 'Annuler' le laisse tel quel
 
     }
   });
@@ -658,7 +706,10 @@ function cp_fp_device_change(event) {
 
 function cp_fp_device_select(p_value) {
   //alert('target :'+event.target.value);
-  $('#cp_fp_device_selected').val(p_value);
+  // ----- 'Choisir ...' validé tel quel : garder la valeur actuelle
+  if (p_value != '') {
+    $('#cp_fp_device_selected').val(p_value);
+  }
   
   $('#cp_fp_device_selected').show();
   $('#cp_fp_device_list_open_span').show();

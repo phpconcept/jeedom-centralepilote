@@ -51,6 +51,8 @@
         "#": "#"
     },
     "plugins/centralepilote/desktop/php/centralepilote_radiateur.inc.php": {
+        "Aucune commande valide pour les modes :" : "No valid command for modes:",
+        "Avec un commutateur, le plugin cherche les commandes nommées On et Off : renommez-les, ou choisissez Virtuel pour saisir les commandes vous-même." : "With a switch, the plugin looks for commands named On and Off: rename them, or choose Virtual to enter the commands yourself.",
         "401 - Accès non autorisé": "401 - Denied access",
         "Calcul pour connaitre l'état du mode \"Confort -1\"" : "Calculation to know the state of the mode \"Confort -1\"",
         "Calcul pour connaitre l'état du mode \"Confort -2\"" : "Calculation to know the state of the mode \"Confort -2\"",
@@ -191,6 +193,13 @@
         "#": "#"
     },
     "plugins/centralepilote/desktop/js/centralepilote.js": {
+        "Choisir ..." : "Choose ...",
+        "Confort" : "Confort",
+        "Confort -1" : "Confort -1",
+        "Confort -2" : "Confort -2",
+        "Eco" : "Eco",
+        "Hors-Gel" : "Off-Gel",
+        "Off" : "Off",
         "Au minimum 2 modes doivent être selectionnés" : "A minimum of 2 modes must be selected",
         "Gestion des modèles de programmation" : "Programs management",
         "Nom" : "Name",
@@ -202,6 +211,7 @@
         "#": "#"
     },
     "plugins/centralepilote/desktop/js/modal_programmation.js": {
+        "Le programme par défaut ne peut pas être modifié. Pour garder vos changements, utilisez le bouton Dupliquer." : "The default program cannot be changed. To keep your changes, use the Duplicate button.",
         "Impossible de supprimer la programmation" : "Fail to delete program",
         "Supprimer" : "Delete",
         "Supprimer tous les programmes ?" : "Delete all programs ?",
@@ -245,6 +255,10 @@
         "#": "#"
     },
     "plugins/centralepilote/core/class/centralepilote.class.php": {
+        "Equipement '%s' : le programme demandé (id '%s') n'existe pas, le programme '%s' est conservé. Vérifier les scénarios qui l'utilisent." : "Device '%s': the requested program (id '%s') does not exist, program '%s' is kept. Check the scenarios using it.",
+        "Zone '%s' désactivée : ses radiateurs (%s) gardent leur mode quelques minutes puis passent en Hors-Gel, sauf si un autre mode est choisi. La zone les reprendra quand elle sera réactivée." : "Zone '%s' disabled: its heaters (%s) keep their mode for a few minutes then switch to Off-Gel, unless another mode is chosen. The zone will take them back when it is enabled again.",
+        "Passer en %s maintenant" : "Switch to %s now",
+        "Le nom de l'équipement ne peut pas être vide." : "The equipment name cannot be empty.",
         "Forcer la sortie du délestage" : "Force exit from load shedding",
         "Fin de délestage à" : "End of load shedding at",
         "Auto" : "Auto",

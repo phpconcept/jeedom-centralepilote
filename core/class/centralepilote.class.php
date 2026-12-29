@@ -82,6 +82,9 @@ class centralepilote extends eqLogic {
      */
     public static function cron5() {
         
+      // ----- Radiateurs dont la zone vient d'être désactivée : avant tout autre contrôle
+      centralepilote::cpZoneDesactiveeCheck();
+
       // ----- Recalculate mode for each radiateur
       $v_list = centralepilote::cpRadList(['_isEnable'=>true]);
       foreach ($v_list as $v_radiateur) {
@@ -165,6 +168,10 @@ class centralepilote extends eqLogic {
     public static function cpCentraleCheckCmd() {
       if (!is_object($v_centrale = centralepilote::cpCentraleGet())) {
         return;
+      }
+      // ----- Centrale désactivée avant le lot 18 : preSaveCentrale() la réactive
+      if (!$v_centrale->getIsEnable()) {
+        $v_centrale->save();
       }
       if (count($v_centrale->getCmd()) >= 11) {
         return;
@@ -692,6 +699,11 @@ class centralepilote extends eqLogic {
         $v_info_obj->name = __("Programme", __FILE__)." ".$p_id;
       }
       
+      $v_info_obj->name = centralepilote::cpProgNomValide($v_info_obj->name);
+      if (isset($v_info_obj->short_name)) {
+        $v_info_obj->short_name = centralepilote::cpProgNomValide($v_info_obj->short_name);
+      }
+      
       // ----- Look if existing prog : This a save
       if (isset($v_prog_list[$p_id])) {
         //message::add('centralepilote',  date("s").':Prog already exists' );
@@ -756,6 +768,38 @@ class centralepilote extends eqLogic {
       }
 
       return($v_prog);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgExist()
+     * Description :
+     *   Indique si un programme existe. cpProgLoad() ne le dit pas : elle rend le
+     *   programme par défaut quand l'id est inconnu.
+     * Parameters :
+     *   $p_id : id du programme
+     * Returned value : true ou false
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgExist($p_id) {
+      $v_prog_list = centralepilote::cpProgGetList();
+      return(($p_id !== '') && isset($v_prog_list[$p_id]));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpProgNomValide()
+     * Description :
+     *   Remplace dans un nom de programme les caractères qui ont un sens ailleurs :
+     *   ';' et '|' séparent les éléments de la liste des programmes, '"' et '\' cassent
+     *   la chaîne JavaScript du widget où cette liste est insérée.
+     * Parameters :
+     *   $p_nom : nom saisi
+     * Returned value : nom utilisable
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpProgNomValide($p_nom) {
+      return(str_replace(array('"', ';', '|', '\\'), array("'", ',', '-', '/'), $p_nom));
     }
     /* -------------------------------------------------------------------------*/
 
@@ -932,7 +976,8 @@ class centralepilote extends eqLogic {
         else {
           $v_name = $v_prog['name'];
         }
-        $v_str_list[] = $v_prog['id'].'|'.$v_name;
+        // ----- Aussi à la lecture, pour les programmes enregistrés avant le lot 23
+        $v_str_list[] = $v_prog['id'].'|'.centralepilote::cpProgNomValide($v_name);
       }
       
       $v_str = implode(';', $v_str_list);
@@ -1264,6 +1309,26 @@ class centralepilote extends eqLogic {
     /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
+     * Method : cpRadHorsZoneList()
+     * Description :
+     *   Radiateurs activés qui se pilotent eux-mêmes : sans zone, ou dont la zone est
+     *   désactivée et qui ont déjà été repris par cpZoneDesactiveeCheck().
+     * Parameters : aucun
+     * Returned value : liste de radiateurs
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpRadHorsZoneList() {
+      $v_result = array();
+      foreach (centralepilote::cpRadList(['_isEnable'=>true]) as $v_rad) {
+        if (!$v_rad->cpPilotageIsZone() && !$v_rad->cpZoneDesactiveeATraiter()) {
+          $v_result[] = $v_rad;
+        }
+      }
+      return($v_result);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpZoneList()
      * Description :
      *   centralepilote::cpZoneList(['att'=>'', 'ddd'=>'vvv'])
@@ -1302,7 +1367,7 @@ class centralepilote extends eqLogic {
       foreach (centralepilote::cpZoneList(['_isEnable'=>true]) as $v_zone) {
         $v_zone->cpEqBypassExitTick($v_now);
       }
-      foreach (centralepilote::cpRadList(['_isEnable'=>true, 'zone'=>'']) as $v_radiateur) {
+      foreach (centralepilote::cpRadHorsZoneList() as $v_radiateur) {
         $v_radiateur->cpEqBypassExitTick($v_now);
       }
       
@@ -1314,7 +1379,7 @@ class centralepilote extends eqLogic {
       }
       
       // ----- Parcourir tous les radiateurs qui ne sont pas dans une zone et fixer le mode
-      $v_list = centralepilote::cpRadList(['_isEnable'=>true, 'zone'=>'']);
+      $v_list = centralepilote::cpRadHorsZoneList();
       foreach ($v_list as $v_radiateur) {
         $v_radiateur->cpRadClockTick($v_jour, $v_heure, $v_minute);
         $v_radiateur->cpEqClockTriggerTick($v_now);
@@ -1491,6 +1556,8 @@ class centralepilote extends eqLogic {
           $this->setConfiguration('trigger_list', array());
           $this->setConfiguration('bypass_type', 'no');
           $this->setConfiguration('bypass_mode', 'no');
+          $this->setConfiguration('fenetre_ouverte', '');
+          $this->setConfiguration('zone_desactivee', '');
           $this->setIsEnable(0);
           $this->_pre_save_cache = null;
           return;
@@ -1557,14 +1624,29 @@ class centralepilote extends eqLogic {
         $v_support_modes .= $eqLogic->getConfiguration('support_horsgel','').',';
         $v_support_modes .= $eqLogic->getConfiguration('support_off','').',';
 
+        // ----- Modes alternatifs et commandes avant sauvegarde (cf. cpModeReapply())
+        $v_fallbacks = array();
+        $v_commands = array();
+        foreach (array('confort','confort_1','confort_2','eco','horsgel','off') as $v_mode) {
+          $v_fallbacks[$v_mode] = $eqLogic->getConfiguration('fallback_'.$v_mode,'');
+          $v_commands[$v_mode] = $eqLogic->getConfiguration('command_'.$v_mode,'');
+        }
+
         $this->_pre_save_cache = array(
           'name'                  => $eqLogic->getName(),
+          'fallbacks'             => $v_fallbacks,
+          'commands'              => $v_commands,
           'isEnable'              => $eqLogic->getIsEnable(),
           'zone'                  => $eqLogic->getConfiguration('zone',''),
           'nature_fil_pilote'     => $eqLogic->getConfiguration('nature_fil_pilote',''),
           'support_modes'       => $v_support_modes
         );
         
+        // ----- Autre zone (ou plus de zone) : la reprise après désactivation est à refaire
+        if ($eqLogic->getConfiguration('zone','') != $this->cpGetConf('zone')) {
+          $this->setConfiguration('zone_desactivee', '');
+        }
+
         // ----- Look if nature_fil_pilote change
         // Doing change before the save
         $v_nature_fil_pilote = $this->cpGetConf('nature_fil_pilote');
@@ -1652,6 +1734,13 @@ class centralepilote extends eqLogic {
 
     public function preSaveCentrale() {
       //centralepilotelog::log('debug', "preSave() : centrale ...");
+
+      // ----- La centrale reste toujours active : sans elle, le délestage est refusé.
+      //       Pas d'exception : Jeedom désactive tous les équipements quand le plugin est désactivé.
+      if (!$this->getIsEnable()) {
+        centralepilote::log('warning', "L'équipement centrale ne peut pas être désactivé, il reste actif.");
+        $this->setIsEnable(1);
+      }
       
       // It's time to gather informations that will be used in postSave
       
@@ -1740,8 +1829,12 @@ class centralepilote extends eqLogic {
       else {
         centralepilotelog::log('debug', "postSaveRadiateur() : radiateur saved in DB.");
 
+        // ----- Copie locale : les actions ci-dessous peuvent sauvegarder à nouveau
+        //       l'équipement, et preSave() remplace alors _pre_save_cache
+        $v_cache = $this->_pre_save_cache;
+
         // ----- Look if device enable is changed
-        if ($this->_pre_save_cache['isEnable'] != $this->getIsEnable()) {
+        if ($v_cache['isEnable'] != $this->getIsEnable()) {
         
           // ----- Change to enable
           if ($this->getIsEnable()) {
@@ -1762,23 +1855,16 @@ class centralepilote extends eqLogic {
         $v_support_modes .= $this->getConfiguration('support_horsgel','').',';
         $v_support_modes .= $this->getConfiguration('support_off','').',';
         
-        if ($this->_pre_save_cache['support_modes'] != $v_support_modes) {
+        $v_support_change = ($v_cache['support_modes'] != $v_support_modes);
+        if ($v_support_change) {
           centralepilotelog::log('debug', "Modes are changed, look for cammands");
-          $v_list = centralepilote::cpModeGetList();
-          foreach ($v_list as $v_mode) {
-            $v_value = $this->getConfiguration('support_'.$v_mode,'');
-            $this->cpCmdHide($v_mode, ($v_value != 1));
-          }
-          
-          // ----- Force current saved mode because it may not exist anymore
-          $v_pilote_mode = $this->cpPilotageGetAdminValue();
-          $this->cpPilotageChangeTo($v_pilote_mode);
+          $this->cpCmdResetDisplay();
         }
 
         // si zone passe de vide à set : alors changer le mode à celui de la zone
         // à l'inverse reforcer le mode mémorisé dans la commande mode
         // ----- Look if zone change
-        if ($this->_pre_save_cache['zone'] != $this->cpGetConf('zone')) {
+        if ($v_cache['zone'] != $this->cpGetConf('zone')) {
           // ----- Zone change to no zone
           if ($this->cpGetConf('zone') == '') {
             $this->cpPilotageExitFromZone();
@@ -1787,6 +1873,23 @@ class centralepilote extends eqLogic {
           else {
             $this->cpPilotageChangeToZone();
           }
+        }
+
+        // ----- Modes supportés, modes alternatifs ou commandes modifiés : le mode réel
+        //       peut ne plus être le bon, alors que le pilotage demandé n'a pas changé
+        $v_reapply = $v_support_change;
+        foreach ($v_cache['fallbacks'] as $v_mode => $v_value) {
+          if (   ($v_value != $this->getConfiguration('fallback_'.$v_mode,''))
+              || ($v_cache['commands'][$v_mode] != $this->getConfiguration('command_'.$v_mode,''))) {
+            $v_reapply = true;
+          }
+        }
+        if ($v_reapply) {
+          // ----- Même mode mais commande différente (autre commutateur) : à réexécuter
+          $v_mode = $this->cpModeGetFromCmd();
+          $v_force = isset($v_cache['commands'][$v_mode])
+                     && ($v_cache['commands'][$v_mode] != $this->getConfiguration('command_'.$v_mode,''));
+          $this->cpModeReapply($v_force);
         }
   
       }
@@ -1888,21 +1991,9 @@ class centralepilote extends eqLogic {
         // ----- Look if device enable is changed
         if ($this->_pre_save_cache['isEnable'] != $this->getIsEnable()) {
         
-          // ----- Change to enable
-          if ($this->getIsEnable()) {
-            // ----- Look for etat initial value
-            // TBC : normalement l'eq centrale est créé en mode 'enable' et n'est jamais desctivé, donc ne vient jamais là ... sauf peut être lors de l'activation/desactivation du plugin lui-même
-            $v_value = $this->cpCmdGetValue('etat');
-            if ($v_value == '') {
-              $this->checkAndUpdateCmd('etat', 'normal');
-            }
-          }
-          
-          // ----- Not allowed
-          else {
-            //centralepilotelog::log('error', "Not allowed to disable 'Centrale' in CentralePilote PlugIn.");
-            // ----- Change to enable
-            // TBC : comment forcer la désactivation ???
+          // ----- Seul cas possible : une centrale désactivée avant le lot 18 est réactivée
+          if ($this->cpCmdGetValue('etat') == '') {
+            $this->checkAndUpdateCmd('etat', 'normal');
           }
         }
         
@@ -1957,6 +2048,24 @@ class centralepilote extends eqLogic {
 
     public function postUpdate() {
     }
+
+    /**---------------------------------------------------------------------------
+     * Method : save()
+     * Description :
+     *   eqLogic::save() refuse déjà un nom vide, mais avec le contenu complet de
+     *   l'objet dans le message. Même refus ici, avec un message lisible.
+     * Parameters :
+     *   $_direct : cf. eqLogic::save()
+     * Returned value : cf. eqLogic::save()
+     * ---------------------------------------------------------------------------
+     */
+    public function save($_direct = false) {
+      if (trim($this->getName()) == '') {
+        throw new Exception(__("Le nom de l'équipement ne peut pas être vide.", __FILE__));
+      }
+      return parent::save($_direct);
+    }
+    /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
      * Method : remove()
@@ -2386,7 +2495,7 @@ class centralepilote extends eqLogic {
       
       
       // ----- Zone mode
-      $replace['#zone_mode#'] = $this->cpRadGetZoneId();
+      $replace['#zone_mode#'] = ($this->cpPilotageIsZone() ? $this->cpRadGetZoneId() : '');
       $replace['#cmd_zone_name#'] = $this->cpRadGetZoneName();
         
       // ----- Temperatures
@@ -2431,7 +2540,9 @@ class centralepilote extends eqLogic {
       $replace['#title_missing_mode#'] = centralepilote::cpWidgetText(__("Faire un choix", __FILE__));
       $replace['#title_Choisir#'] = centralepilote::cpWidgetText(__("Choisir ...", __FILE__));
       $replace['#title_next_mode#'] = centralepilote::cpWidgetText(__("Ensuite", __FILE__));      
-      $replace['#title_derogation_cancel#'] = centralepilote::cpWidgetText(__("Revenir en automatique maintenant", __FILE__));
+      $replace['#title_derogation_cancel#'] = centralepilote::cpWidgetText((($v_mode_retour == '') || ($v_mode_retour == 'auto'))
+                                                ? __("Revenir en automatique maintenant", __FILE__)
+                                                : sprintf(__("Passer en %s maintenant", __FILE__), centralepilote::cpPilotageGetName($v_mode_retour)));
       $replace['#title_until#'] = centralepilote::cpWidgetText(__("Jusqu'à", __FILE__));
       $replace['#title_puis#'] = centralepilote::cpWidgetText(__("puis", __FILE__));
       $replace['#title_type_time#'] = centralepilote::cpWidgetText(__("Changer de mode à une heure donnée", __FILE__));
@@ -3076,6 +3187,19 @@ class centralepilote extends eqLogic {
         return;
       }
 
+      // ----- Le dernier ordre n'a pas pu être exécuté (commutateur indisponible, ...) :
+      //       nouvelle tentative. A faire avant de comparer aux statuts, sinon c'est
+      //       l'ancien mode qui serait réappliqué.
+      $v_attendu = $this->cpModeDemande();
+      if ($v_attendu != '') {
+        $v_attendu = $this->cpModeAlternative($v_attendu);
+      }
+      if (($v_attendu != '') && ($v_attendu != $v_mode)) {
+        centralepilote::log('debug', "Equipement '".$this->getName()."' : mode '".$v_mode."', attendu '".$v_attendu."', nouvelle tentative");
+        $this->cpModeChangeTo($v_attendu);
+        return;
+      }
+
       // ----- Quick check the expected status
       if (jeedom::evaluateExpression($this->getConfiguration('statut_'.$v_mode, '')) == 1) {
         // ----- Everything is ok
@@ -3135,7 +3259,7 @@ class centralepilote extends eqLogic {
       $v_error = '';
       $v_cmd_list = $this->cpVirtualCmdCheck($p_virtual_cmd, $v_error);
       if ($v_cmd_list === false) {
-        centralepilote::log('error',  "Equipement '".$this->getName()."' : ".$v_error.". Aucune commande exécutée, état inchangé.");
+        $this->cpEchecLog("Equipement '".$this->getName()."' : ".$v_error.". Aucune commande exécutée, état inchangé.");
         return(0);
       }
 
@@ -3145,12 +3269,39 @@ class centralepilote extends eqLogic {
           $v_cmd->execCmd($p_options);
         }
         catch (\Throwable $e) {
-          centralepilote::log('error',  "Equipement '".$this->getName()."' : échec de la commande '".$v_cmd->getHumanName()."' (".$e->getMessage().")"
+          $this->cpEchecLog("Equipement '".$this->getName()."' : échec de la commande '".$v_cmd->getHumanName()."' (".$e->getMessage().")"
                                       .(($v_i > 0) ? ", ".$v_i." commande(s) déjà exécutée(s)" : "").". Etat inchangé.");
           return(0);
         }
       }
+      $this->cpEchecLog('');
       return(1);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpEchecLog()
+     * Description :
+     *   Signale l'échec d'un ordre. Il est retenté toutes les 5 minutes : la même
+     *   erreur n'est signalée qu'une fois, puis en debug jusqu'au prochain succès.
+     * Parameters :
+     *   $p_message : message d'erreur, ou '' quand l'ordre a été exécuté
+     * Returned value : none
+     * ---------------------------------------------------------------------------
+     */
+    public function cpEchecLog($p_message) {
+      $v_dernier = $this->getCache('dernier_echec', '');
+      if ($p_message == '') {
+        if ($v_dernier != '') {
+          centralepilote::log('info', "Equipement '".$this->getName()."' : de nouveau joignable, ordre exécuté.");
+          $this->setCache('dernier_echec', '');
+        }
+        return;
+      }
+      centralepilote::log((($v_dernier == $p_message) ? 'debug' : 'error'), $p_message);
+      if ($v_dernier != $p_message) {
+        $this->setCache('dernier_echec', $p_message);
+      }
     }
     /* -------------------------------------------------------------------------*/
 
@@ -3234,7 +3385,7 @@ class centralepilote extends eqLogic {
         for ($d = 1; $d < count($v_order); $d++) {
           foreach (array($v_index + $d, $v_index - $d) as $i) {
             if (($i >= 0) && ($i < count($v_order)) && ($this->cpGetConf('support_'.$v_order[$i]) == 1)) {
-              centralepilote::log('info',  "Equipement '".$this->getName()."' : pas de repli valide pour '".$p_mode."', utilise '".$v_order[$i]."'");
+              centralepilote::log('debug',  "Equipement '".$this->getName()."' : pas de repli valide pour '".$p_mode."', utilise '".$v_order[$i]."'");
               return($v_order[$i]);
             }
           }
@@ -3269,6 +3420,7 @@ class centralepilote extends eqLogic {
       if ($this->cpGetType() == 'radiateur') {
 
         // ----- Look for alternative mode
+        $v_mode_demande = $p_mode;
         $p_mode = $this->cpModeAlternative($p_mode);
         if ($p_mode == '') {
           return;
@@ -3311,7 +3463,7 @@ class centralepilote extends eqLogic {
         $this->checkAndUpdateCmd('etat', centralepilote::cpModeGetName($p_mode));
         $this->checkAndUpdateCmd('mode_code', $p_mode);
         
-        centralepilote::log('info',  "Equipement '".$this->getName()."' change mode to '".$p_mode."'");
+        centralepilote::log('info',  "Equipement '".$this->getName()."' change mode to '".$p_mode."'".(($p_mode != $v_mode_demande) ? " (mode '".$v_mode_demande."' non supporté)" : ''));
       }
 
       else if ($this->cpGetType() == 'zone') {
@@ -3341,6 +3493,65 @@ class centralepilote extends eqLogic {
     }
     /* -------------------------------------------------------------------------*/
 
+
+    /**---------------------------------------------------------------------------
+     * Method : cpModeDemande()
+     * Description :
+     *   Mode que l'équipement devrait avoir maintenant, avant prise en compte des
+     *   modes supportés. Priorités : bypass (délestage, fenêtre ouverte), zone,
+     *   programme, puis mode manuel.
+     * Parameters : aucun
+     * Returned value : code du mode, ou '' s'il n'est pas connu
+     * ---------------------------------------------------------------------------
+     */
+    public function cpModeDemande() {
+      $v_bypass_type = $this->cpGetConf('bypass_type');
+      if ($v_bypass_type == 'open_window') {
+        return('off');
+      }
+      if ($v_bypass_type == 'delestage') {
+        $v_bypass_mode = $this->cpGetConf('bypass_mode');
+        return(($v_bypass_mode == 'delestage') ? 'off' : $v_bypass_mode);
+      }
+      if ($this->cpPilotageIsZone()) {
+        $v_zone = eqLogic::byId($this->cpGetConf('zone'));
+        return(is_object($v_zone) ? $v_zone->cpModeGetFromCmd() : '');
+      }
+      // ----- Zone désactivée, reprise au prochain cron5 : ne rien changer d'ici là
+      if ($this->cpZoneDesactiveeATraiter()) {
+        return($this->cpModeGetFromCmd());
+      }
+      $v_pilotage = $this->cpPilotageGetAdminValue();
+      if ($v_pilotage == 'auto') {
+        $v_jour_nom = [1=>'lundi',2=>'mardi',3=>'mercredi',4=>'jeudi',5=>'vendredi',6=>'samedi',7=>'dimanche'];
+        return(centralepilote::cpProgModeFromClockTick($this->cpGetConf('programme_id'), $v_jour_nom[date('N')], date('G'), date('i')));
+      }
+      return($v_pilotage);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpModeReapply()
+     * Description :
+     *   Applique le mode demandé, sans toucher au pilotage. Sert après un changement
+     *   de configuration, et quand un ordre n'a pas pu être exécuté.
+     *   cpPilotageChangeTo() ne convient pas : elle ne fait rien quand le pilotage
+     *   demandé est déjà le pilotage courant.
+     * Parameters :
+     *   $p_force : réexécute la commande même si le mode ne change pas
+     * Returned value : none
+     * ---------------------------------------------------------------------------
+     */
+    public function cpModeReapply($p_force=false) {
+      if (!$this->cpIsType(array('radiateur','zone')) || !$this->getIsEnable()) {
+        return;
+      }
+      $v_mode = $this->cpModeDemande();
+      if ($v_mode != '') {
+        $this->cpModeChangeTo($v_mode, $p_force);
+      }
+    }
+    /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
      * Method : cpModeGetFromCmd()
@@ -3373,16 +3584,97 @@ class centralepilote extends eqLogic {
      * Method : cpPilotageIsZone()
      * Description :
      *   This function returns 'true' if the device is a radiateur and if it is
-     *   inside a zone. And 'false' in any other cases.
+     *   inside an enabled zone. And 'false' in any other cases.
      * Parameters :
      * Returned value : 
      * ---------------------------------------------------------------------------
      */
     public function cpPilotageIsZone() {
-      if ( $this->cpIsType('radiateur') && ($this->cpGetConf('zone') != '')) {
-        return(true);
+      if (!$this->cpIsType('radiateur') || ($this->cpGetConf('zone') == '')) {
+        return(false);
       }
-      return(false);
+      $v_zone = eqLogic::byId($this->cpGetConf('zone'));
+      return(is_object($v_zone) && ($v_zone->getIsEnable() == 1));
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpZoneDesactiveeATraiter()
+     * Description :
+     *   Indique si la zone de ce radiateur est désactivée (ou absente) et que le
+     *   radiateur n'a pas encore été repris par cpZoneDesactiveeCheck().
+     * Parameters : aucun
+     * Returned value : true ou false
+     * ---------------------------------------------------------------------------
+     */
+    public function cpZoneDesactiveeATraiter() {
+      return($this->cpIsType('radiateur') && ($this->cpGetConf('zone') != '')
+             && ($this->cpGetConf('zone_desactivee') == '') && !$this->cpPilotageIsZone());
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpZoneDesactiveeReprise()
+     * Description :
+     *   La zone de ce radiateur vient d'être désactivée. Il garde son mode, en manuel,
+     *   avec une dérogation qui se termine en hors-gel dans 5 minutes environ : elle est
+     *   visible sur le widget, et annulée si un autre mode est choisi.
+     *   N'envoie aucun ordre : désactiver le plugin désactive aussi les zones.
+     *   La zone reste associée au radiateur, et le reprend à sa réactivation.
+     * Parameters : aucun
+     * Returned value : none
+     * ---------------------------------------------------------------------------
+     */
+    public function cpZoneDesactiveeReprise() {
+      $v_mode = $this->cpModeGetFromCmd();
+      // ----- Délestage, fenêtre ouverte ou mode inconnu : hors-gel mémorisé, appliqué ensuite
+      $v_derogation = (($v_mode != '') && ($this->cpGetConf('bypass_type') == 'no'));
+
+      // ----- Les triggers dataient d'avant l'entrée dans la zone : personne ne s'y attend plus
+      $this->setConfiguration('trigger_list', array());
+      $this->setConfiguration('zone_desactivee', 1);
+      $this->setConfiguration('pilotage', $v_derogation ? $v_mode : 'horsgel');
+      $this->save();
+
+      if ($v_derogation) {
+        $this->checkAndUpdateCmd('pilotage', $v_mode);
+        // ----- Arrondi à 5 minutes : l'heure affichée est celle d'un cron5
+        $this->cpPilotageSetTriggerTime('horsgel', (int)(round((time() + 300) / 300) * 300), true);
+      }
+      $this->cpCmdResetDisplay();
+      $this->refreshWidget();
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpZoneDesactiveeCheck()
+     * Description :
+     *   Appelée par le cron5. Reprend les radiateurs qui ne l'ont pas été à la
+     *   désactivation de leur zone (zone désactivée avant le lot 22, radiateur activé ou
+     *   ajouté depuis), et prévient l'utilisateur. Le message part d'ici, et non de la
+     *   sauvegarde de la zone, pour ne pas en envoyer quand c'est le plugin qu'on désactive.
+     * Parameters : aucun
+     * Returned value : none
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpZoneDesactiveeCheck() {
+      $v_noms = array();
+      foreach (centralepilote::cpRadList(['_isEnable'=>true]) as $v_rad) {
+        if ($v_rad->cpZoneDesactiveeATraiter()) {
+          $v_rad->cpZoneDesactiveeReprise();
+        }
+        // ----- 1 : repris, pas encore signalé ; 2 : signalé
+        if (($v_rad->cpGetConf('zone_desactivee') == 1) && !$v_rad->cpPilotageIsZone()) {
+          $v_rad->setConfiguration('zone_desactivee', 2);
+          $v_rad->save();
+          $v_noms[$v_rad->cpRadGetZoneName()][] = $v_rad->getName();
+        }
+      }
+      foreach ($v_noms as $v_zone => $v_rads) {
+        $v_message = sprintf(__("Zone '%s' désactivée : ses radiateurs (%s) gardent leur mode quelques minutes puis passent en Hors-Gel, sauf si un autre mode est choisi. La zone les reprendra quand elle sera réactivée.", __FILE__), $v_zone, implode(', ', $v_rads));
+        centralepilote::log('warning', $v_message);
+        message::add('centralepilote', $v_message);
+      }
     }
     /* -------------------------------------------------------------------------*/
 
@@ -3482,6 +3774,11 @@ class centralepilote extends eqLogic {
       // ----- look if already the same pilotage mode
       if (($v_pilotage_current == $p_pilotage) && (!$p_force)) {
         centralepilote::log('debug',  "Equipement '".$this->getName()."' is already in pilotage mode '".$p_pilotage."', skip.");
+        // ----- Demande manuelle répétée : le dernier ordre a pu échouer. N'envoie rien
+        //       si le mode est déjà le bon.
+        if ($p_manual) {
+          $this->cpModeReapply();
+        }
         return;
       }
       
@@ -3561,6 +3858,19 @@ class centralepilote extends eqLogic {
         return(false);
       }
       
+      // ----- Zone désactivée : elle ne pilote pas (cf. cpZoneDesactiveeCheck())
+      $v_zone_object = eqLogic::byId($v_zone);
+      if (is_object($v_zone_object) && !$v_zone_object->getIsEnable()) {
+        centralepilote::log('info', "Radiateur '".$this->getName()."' : sa zone est désactivée, elle ne le pilote pas");
+        return(false);
+      }
+      if ($this->cpGetConf('zone_desactivee') != '') {
+        // ----- La zone est réactivée : le passage en hors-gel n'a plus lieu d'être
+        $this->setConfiguration('zone_desactivee', '');
+        $this->save();
+        $this->cpPilotageDerogationCancel();
+      }
+
       // ----- Look if device is in bypass mode
       if (($v_bypass_type = $this->cpGetConf('bypass_type')) == 'delestage') {
         centralepilote::log('info',  "Equipement '".$this->getName()."' is in bypass mode '".$v_bypass_type."', pilotage by zone will be active later.");
@@ -3569,7 +3879,6 @@ class centralepilote extends eqLogic {
       }
 
       // ----- Get the current mode of the zone
-      $v_zone_object = eqLogic::byId($v_zone);
       if (!is_object($v_zone_object)) {
         centralepilote::log('debug', "!! Unexpected missing zone object '".$v_zone."' here (".__FILE__.",".__LINE__.")");
         return(false);
@@ -3680,6 +3989,10 @@ class centralepilote extends eqLogic {
         //       équipement) passent $p_force_exit = true.
         if (!$p_force_exit && ($v_current_bypass != 'no') && ($v_current_bypass != 'open_window')) {
           centralepilote::log('info',  "Equipement '".$this->getName()."' en bypass '".$v_current_bypass."' : la fermeture de fenêtre ne lève pas ce bypass.");
+          if ($this->cpGetConf('fenetre_ouverte') != '') {
+            $this->setConfiguration('fenetre_ouverte', '');
+            $this->save();
+          }
           $this->checkAndUpdateCmd('window_status', 'close');
           return;
         }
@@ -3690,7 +4003,11 @@ class centralepilote extends eqLogic {
       // ----- Look for 'open_window' bypass mode
       else if ($p_bypass_type == 'open_window') {
         if (($v_current_bypass == 'delestage') && ($this->cpGetConf('delestage_sortie_time') == '')) {
-          centralepilote::log('info',  "Equipement '".$this->getName()."' en mode 'delestage', fonction fenêtre ouverte indisponible.");
+          // ----- Le délestage reste prioritaire, la fenêtre est prise en compte à sa sortie
+          centralepilote::log('info',  "Equipement '".$this->getName()."' en mode 'delestage' : fenêtre ouverte mémorisée, appliquée à la sortie du délestage.");
+          $this->setConfiguration('fenetre_ouverte', 1);
+          $this->save();
+          $this->checkAndUpdateCmd('window_status', 'open');
           return;
         }
         else {
@@ -3719,8 +4036,10 @@ class centralepilote extends eqLogic {
           return;
         }
         
-        // ----- When in delestage mode reset open_window status to close
-        $this->checkAndUpdateCmd('window_status', 'close');
+        // ----- Fenêtre ouverte au début du délestage : mémorisée pour la sortie
+        if ($v_current_bypass == 'open_window') {
+          $this->setConfiguration('fenetre_ouverte', 1);
+        }
       }
       
       // ----- Unexpected values
@@ -3775,7 +4094,8 @@ class centralepilote extends eqLogic {
       // ----- Sortie progressive du délestage (radiateur, zone ou non) : l'équipement reste en
       //       bypass jusqu'à l'échéance, traitée par cpEqBypassExitTick()
       //       Un radiateur dans une zone n'a pas de temporisation propre : c'est sa zone qui la porte.
-      if (($v_current_bypass_type == 'delestage') && (!$p_immediate) && (!$this->cpPilotageIsZone())) {
+      $v_fenetre_ouverte = (($v_current_bypass_type == 'delestage') && ($this->cpGetConf('fenetre_ouverte') != ''));
+      if (($v_current_bypass_type == 'delestage') && (!$p_immediate) && (!$v_fenetre_ouverte) && (!$this->cpPilotageIsZone())) {
         $v_delai = intval($this->cpGetConf('delestage_sortie_delai'));
         if ($v_delai > 0) {
           $v_time = date('Y-m-d-H-i', time() + $v_delai*60);
@@ -3795,6 +4115,7 @@ class centralepilote extends eqLogic {
       $this->setConfiguration('bypass_type', 'no');
       $this->setConfiguration('bypass_mode', 'no');
       $this->setConfiguration('delestage_sortie_time', '');
+      $this->setConfiguration('fenetre_ouverte', '');
       $this->save();
 
       if ($v_current_bypass_type == 'open_window') {
@@ -3812,6 +4133,13 @@ class centralepilote extends eqLogic {
             $v_rad->cpPilotageExitFromBypass(true);
           }
         }
+      }
+
+      // ----- Fenêtre encore ouverte : rester éteint jusqu'à sa fermeture
+      if ($v_fenetre_ouverte) {
+        centralepilote::log('info', "Equipement '".$this->getName()."' : fin du délestage, fenêtre ouverte, reste éteint jusqu'à sa fermeture.");
+        $this->cpPilotageChangeToBypass('open_window');
+        return;
       }
 
       // ----- Retour au pilotage admin mémorisé (ou au pilotage par zone)
@@ -3846,7 +4174,8 @@ class centralepilote extends eqLogic {
     public function cpPilotageOpenWindowSwap() {
       $v_current_bypass = $this->cpGetConf('bypass_type');
       if ($v_current_bypass == 'delestage') {
-        centralepilote::log('info',  "Equipement '".$this->getName()."' en mode 'delestage', fonction fenêtre ouverte indisponible.");
+        // ----- Mémorisé, ou appliqué pendant la sortie progressive (cf. cpPilotageChangeToBypass())
+        $this->cpPilotageChangeToBypass(($this->cpGetConf('fenetre_ouverte') != '') ? 'no' : 'open_window');
       }
       else if ($v_current_bypass == 'open_window') {
         $this->cpPilotageChangeToBypass('no');
@@ -3917,13 +4246,25 @@ class centralepilote extends eqLogic {
         $v_trigger_item['derogation'] = 1;
       }
       
-      // ----- Look if existing trigger
+      // ----- Fin de dérogation et changement programmé à la même minute : les deux sont
+      //       gardés, la fin de dérogation sous une clé à part, triée après. Le changement
+      //       programmé passe donc en premier, et met fin à la dérogation.
+      $v_cle = $v_date;
       if (isset($v_trigger_list[$v_date])) {
-        centralepilote::log('info', "Equipement '".$this->getName()."', trigger at '".$v_date."' already exists, will be overrided.");
+        $v_existant_derogation = !empty($v_trigger_list[$v_date]['derogation']);
+        if ($p_derogation && !$v_existant_derogation) {
+          $v_cle = $v_date.'-d';
+        }
+        else if (!$p_derogation && $v_existant_derogation) {
+          $v_trigger_list[$v_date.'-d'] = $v_trigger_list[$v_date];
+        }
+        else {
+          centralepilote::log('info', "Equipement '".$this->getName()."', trigger at '".$v_date."' already exists, will be overrided.");
+        }
       }
       
       // ----- Add  in list and save
-      $v_trigger_list[$v_date] = $v_trigger_item;
+      $v_trigger_list[$v_cle] = $v_trigger_item;
       ksort($v_trigger_list);
       $this->setConfiguration('trigger_list', $v_trigger_list);
       $this->save();
@@ -4135,6 +4476,31 @@ class centralepilote extends eqLogic {
 
 
     /**---------------------------------------------------------------------------
+     * Method : cpPilotageProgDemande()
+     * Description :
+     *   Changement de programme demandé par une commande (widget, scénario). Si le
+     *   programme n'existe plus, l'équipement garde le sien et l'utilisateur est prévenu :
+     *   un scénario périmé ne doit pas changer le chauffage.
+     * Parameters :
+     *   $p_id : id du programme demandé
+     * Returned value : true si le changement est fait, false sinon
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageProgDemande($p_id) {
+      if (centralepilote::cpProgExist($p_id)) {
+        $this->cpPilotageProgSelect($p_id);
+        return(true);
+      }
+      $v_message = sprintf(__("Equipement '%s' : le programme demandé (id '%s') n'existe pas, le programme '%s' est conservé. Vérifier les scénarios qui l'utilisent.", __FILE__), $this->getName(), $p_id, centralepilote::cpProgGetName($this->cpGetConf('programme_id')));
+      centralepilote::log('warning', $v_message);
+      message::add('centralepilote', $v_message);
+      // ----- Le widget a pu afficher le programme demandé
+      $this->refreshWidget();
+      return(false);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpPilotageProgSelect()
      * Description :
      * Parameters :
@@ -4278,33 +4644,51 @@ class centralepilote extends eqLogic {
         $this->cpPilotageProgSelect(0);
       }
       
-      // ----- Look for pilotage by zone
+      // ----- Délestage en cours, ou ancien bypass à oublier. A faire aussi en zone : un
+      //       radiateur désactivé n'a pas vu la fin du délestage, et resterait délesté.
+      if (!$this->cpBypassSynchro()) {
+        return;
+      }
+
       if ($this->cpPilotageIsZone()) {
         $this->cpPilotageChangeToZone();
-        return;
       }
-      
-      // ----- Check delestage ...
-      if (!is_object($v_centrale = centralepilote::cpCentraleGet())) {
-        centralepilote::log('error', "cpRadChangeToEnable() : equipement centrale introuvable, delestage non verifie");
-        return;
-      }
-      $v_bypass = $v_centrale->cpCmdGetValue('etat');
-      centralepilote::log('debug', "cpRadChangeToEnable() : Central bypass mode is set to '".$v_bypass."'");
-      if (($v_bypass != '') && ($v_bypass != 'normal')) {
-        centralepilote::log('debug', "cpRadChangeToEnable() : device '".$this->getName()."' is set to bypass '".$v_bypass."'");
-        $this->cpPilotageChangeToBypass('delestage', $v_bypass);
-      }
-      else {
-        centralepilote::log('debug', "cpRadChangeToEnable() : device '".$this->getName()."' is set to no bypass");
-        // ----- Reset window_open to close
-        $this->cpPilotageChangeToBypass('no', 'no', true);
-      
+      // ----- Zone désactivée : laisser le mode en l'état, cpZoneDesactiveeCheck() le reprend
+      else if (($this->cpGetConf('bypass_type') == 'no') && !$this->cpZoneDesactiveeATraiter()) {
         // ----- Force pilotage to the one stored in conf
-        $v_pilotage = $this->cpGetConf('pilotage');
-        $this->cpPilotageChangeTo($v_pilotage, true);
+        $this->cpPilotageChangeTo($this->cpGetConf('pilotage'), true);
       }
-      
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpBypassSynchro()
+     * Description :
+     *   A l'activation d'un équipement, aligne son bypass sur l'état de la centrale :
+     *   délestage si elle est en délestage, sinon aucun bypass (délestage terminé
+     *   entre-temps, fenêtre ouverte avant la désactivation).
+     * Parameters : aucun
+     * Returned value : false si la centrale est introuvable, true sinon
+     * ---------------------------------------------------------------------------
+     */
+    public function cpBypassSynchro() {
+      if (!is_object($v_centrale = centralepilote::cpCentraleGet())) {
+        centralepilote::log('error', "cpBypassSynchro() : equipement centrale introuvable, delestage non verifie");
+        return(false);
+      }
+      $this->setConfiguration('bypass_type', 'no');
+      $this->setConfiguration('bypass_mode', 'no');
+      $this->setConfiguration('delestage_sortie_time', '');
+      $this->setConfiguration('fenetre_ouverte', '');
+      $this->save();
+      $this->checkAndUpdateCmd('window_status', 'close');
+
+      $v_etat = $v_centrale->cpCmdGetValue('etat');
+      centralepilote::log('debug', "cpBypassSynchro() : '".$this->getName()."', centrale '".$v_etat."'");
+      if (($v_etat != '') && ($v_etat != 'normal')) {
+        $this->cpPilotageChangeToBypass('delestage', $v_etat);
+      }
+      return(true);
     }
     /* -------------------------------------------------------------------------*/
 
@@ -4362,24 +4746,19 @@ class centralepilote extends eqLogic {
         $this->cpPilotageProgSelect(0);
       }
 
-      // ----- Check delestage ...
-      if (!is_object($v_centrale = centralepilote::cpCentraleGet())) {
-        centralepilote::log('error', "cpZoneChangeToEnable() : equipement centrale introuvable, delestage non verifie");
+      // ----- Délestage en cours, ou ancien bypass à oublier
+      if (!$this->cpBypassSynchro()) {
         return;
       }
-      $v_bypass = $v_centrale->cpCmdGetValue('etat');
-      if (($v_bypass != '') && ($v_bypass != 'normal')) {
-        $this->cpPilotageChangeToBypass('delestage', $v_bypass);
-      }
-      else {
-        // ----- Reset window_open to close
-        $this->cpPilotageChangeToBypass('no', 'no', true);
-      
+      if ($this->cpGetConf('bypass_type') == 'no') {
         // ----- Force pilotage to the one stored in conf
-        $v_pilotage = $this->cpGetConf('pilotage');
-        $this->cpPilotageChangeTo($v_pilotage, true);
+        $this->cpPilotageChangeTo($this->cpGetConf('pilotage'), true);
       }
-    
+
+      // ----- La zone reprend ses radiateurs (cf. cpZoneDesactiveeCheck())
+      foreach (centralepilote::cpRadList(array('_isEnable'=>true, 'zone'=>$this->getId())) as $v_rad) {
+        $v_rad->cpPilotageChangeToZone();
+      }
     }
     /* -------------------------------------------------------------------------*/
 
@@ -4435,7 +4814,36 @@ class centralepilote extends eqLogic {
      * ---------------------------------------------------------------------------
      */
     public function cpEqChangeToDisable() {
-    
+      // ----- Une zone désactivée ne pilote plus ses radiateurs
+      if ($this->cpIsType('zone')) {
+        foreach (centralepilote::cpRadList(array('_isEnable'=>true, 'zone'=>$this->getId())) as $v_rad) {
+          if ($v_rad->cpZoneDesactiveeATraiter()) {
+            $v_rad->cpZoneDesactiveeReprise();
+          }
+        }
+      }
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpCmdInfoFromRef()
+     * Description :
+     *   Retrouve la commande info désignée par une référence '#id#'. Une commande
+     *   action est refusée : execCmd() l'exécuterait au lieu de lire une valeur.
+     * Parameters :
+     *   $p_ref : référence, '#id#' ou 'id'
+     * Returned value : la commande info, ou null
+     * ---------------------------------------------------------------------------
+     */
+    public static function cpCmdInfoFromRef($p_ref) {
+      if (!preg_match('/^\s*#?(\d+)#?\s*$/', $p_ref, $v_match)) {
+        return(null);
+      }
+      $v_cmd = cmd::byId($v_match[1]);
+      if (!is_object($v_cmd) || ($v_cmd->getType() != 'info')) {
+        return(null);
+      }
+      return($v_cmd);
     }
     /* -------------------------------------------------------------------------*/
 
@@ -4462,10 +4870,14 @@ class centralepilote extends eqLogic {
       
       // ----- Get target temperature for the mode for this radiateur / zone
       $v_value = '';      
-      if (($v_virtual_cmd = $this->cpGetConf($v_type.'_temperature_'.$v_mode)) != '') {
-      
-        $cmd = cmd::byId(str_replace('#', '', $v_virtual_cmd));
-        if (is_object($cmd)) {
+      if (($v_virtual_cmd = trim($this->cpGetConf($v_type.'_temperature_'.$v_mode))) != '') {
+        // ----- Un nombre est une température, jamais l'id d'une commande : '18' ne doit
+        //       pas désigner (et encore moins exécuter) la commande n° 18
+        $v_nombre = str_replace(',', '.', $v_virtual_cmd);
+        if (is_numeric($v_nombre)) {
+          $v_value = $v_nombre;
+        }
+        else if (is_object($cmd = centralepilote::cpCmdInfoFromRef($v_virtual_cmd))) {
           $v_value = $cmd->execCmd();
         }
         else {
@@ -4474,7 +4886,7 @@ class centralepilote extends eqLogic {
       }
       
       // ----- Get target temperature for the mode globally at the centrale level
-      if ($v_value == '') {
+      if (($v_value === '') || ($v_value === null)) {
         $v_value = centralepilote::cpCentraleGetConfig('temperature_'.$v_mode);
       }
 
@@ -4508,7 +4920,7 @@ class centralepilote extends eqLogic {
       }
       //centralepilote::log('debug',  "Virtual temp ".$v_virtual_cmd." ");
       
-      $cmd = cmd::byId(str_replace('#', '', $v_virtual_cmd));
+      $cmd = centralepilote::cpCmdInfoFromRef($v_virtual_cmd);
       if (!is_object($cmd)) {        
         return('');
       }
@@ -4539,13 +4951,12 @@ class centralepilote extends eqLogic {
       }
       //centralepilote::log('debug',  "Virtual temp ".$v_virtual_cmd." ");
       
-      $v_cmd_id = str_replace('#', '', $v_virtual_cmd);
-      $cmd = cmd::byId($v_cmd_id);
+      $cmd = centralepilote::cpCmdInfoFromRef($v_virtual_cmd);
       if (!is_object($cmd)) {        
         return('');
       }
       
-      return($v_cmd_id);
+      return($cmd->getId());
     }
     /* -------------------------------------------------------------------------*/
 
@@ -5165,7 +5576,7 @@ class centralepiloteCmd extends cmd {
 		if ($v_logical_id == 'programme_select') {
           centralepilotelog::log('debug', 'Options : '.json_encode($_options).' !');
           if (isset($_options['select'])) {
-			$eqLogic->cpPilotageProgSelect($_options['select']);
+			$eqLogic->cpPilotageProgDemande($_options['select']);
           }
           else {
             centralepilotelog::log('warning', "Missing option 'select' while receiving command '".$v_logical_id."'."); 
@@ -5307,6 +5718,10 @@ class centralepiloteCmd extends cmd {
       foreach (array('zone', 'radiateur') as $v_type) {
         foreach ($eqLogics as $v_eq) {
           if ($v_eq->cpIsType($v_type)) {
+            // ----- 'normal' lève un délestage, pas une fenêtre ouverte
+            if (($v_bypass_type == 'no') && ($v_eq->cpGetConf('bypass_type') == 'open_window')) {
+              continue;
+            }
             $v_eq->cpPilotageChangeToBypass($v_bypass_type, $v_bypass_mode, $v_force_exit);
           }
         }

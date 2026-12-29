@@ -155,8 +155,8 @@ prioritaire :
 | Priorité | Couche | Source | Effet sur `pilotage` (info) |
 |---|---|---|---|
 | 1 | Bypass délestage | Commande de la centrale, appliquée à tous les radiateurs et zones | `bypass` |
-| 2 | Bypass fenêtre ouverte | `window_*` (refusé pendant un délestage, accepté pendant la temporisation de sortie ; `window_close` ne lève jamais un délestage) | `bypass` |
-| 3 | Zone | `configuration.zone` non vide | `zone` |
+| 2 | Bypass fenêtre ouverte | `window_*` (mémorisé pendant un délestage et appliqué à sa sortie, accepté pendant la temporisation de sortie ; `window_close` ne lève jamais un délestage) | `bypass` |
+| 3 | Zone | `configuration.zone` non vide et zone **activée** (§5.2) | `zone` |
 | 4 | Auto | `pilotage = auto` et programme hebdomadaire | `auto` |
 | 5 | Manuel | `pilotage = <mode>` | `<mode>` |
 | — | Triggers | `trigger_list` : changent le pilotage (4/5) à une date donnée | — |
@@ -200,7 +200,8 @@ Le rôle de chaque méthode :
 - `cpPilotageChangeToBypass($type, $mode, $force_exit)` et `cpPilotageExitFromBypass($immediate)`
   entrent dans les bypass et en sortent. Un `$type` à `no` ne lève le bypass que s'il s'agit d'une
   fenêtre ouverte, sauf si `$force_exit` est vrai — ce que font les seules sorties légitimes :
-  centrale remise à `normal`, et réactivation d'un équipement. En sortie, c'est le `pilotage` admin mémorisé qui est restauré. Sans
+  centrale remise à `normal` (qui ne touche pas aux fenêtres ouvertes, §13.30), et réactivation d'un
+  équipement. En sortie, c'est le `pilotage` admin mémorisé qui est restauré. Sans
   `$immediate`, la sortie d'un délestage peut être différée (§5.3).
 - `cpEqBypassExitTick($now)` termine la temporisation quand son échéance est atteinte.
 
@@ -208,7 +209,11 @@ Le rôle de chaque méthode :
 
 L'entrée dans une zone et la sortie sont détectées dans `postSaveRadiateur()`, par comparaison de
 `configuration.zone` avec `_pre_save_cache`. Un radiateur en zone ne reçoit ni tick ni trigger :
-`cpClockTick()` ne traite que les radiateurs avec `zone = ''`, et c'est la zone qui propage.
+`cpClockTick()` ne traite que les radiateurs de `cpRadHorsZoneList()`, et c'est la zone qui propage.
+
+Une zone **désactivée** ne pilote pas : `cpPilotageIsZone()` rend alors `false`. Dès la sauvegarde,
+`cpZoneDesactiveeReprise()` laisse à chaque radiateur son mode, en manuel, avec une dérogation (§5.4)
+qui se termine en hors-gel environ 5 minutes plus tard. `cpZoneChangeToEnable()` les reprend (§13.30).
 
 Une zone ne propage pas son mode à un radiateur qui est lui-même en bypass : le bypass du radiateur
 reste prioritaire. Un radiateur en zone n'a pas de temporisation de sortie propre.
@@ -252,8 +257,11 @@ L'annulation n'est **pas** branchée dans `cpPilotageChangeTo()` : cette méthod
 restaurer le pilotage à la sortie d'un bypass (`cpPilotageExitFromBypass()`) et dans `postSave`.
 Une dérogation y serait annulée à chaque fin de délestage ou de fenêtre ouverte.
 
-Limites connues : le trigger est indexé à la minute, il remplace donc un trigger ordinaire posé à
-la même minute (message INFO existant). Pendant une fenêtre ouverte, le mode est mémorisé et le
+Une fin de dérogation et un trigger ordinaire à la même minute sont gardés tous les deux : la fin de
+dérogation prend la clé `<date>-d`, triée après. Le trigger ordinaire s'applique et met fin à la
+dérogation.
+
+Limite connue : pendant une fenêtre ouverte, le mode est mémorisé et le
 trigger posé : si l'échéance tombe avant la fermeture, c'est `auto` qui est mémorisé (§13, lot 2).
 
 ## 6. Flux principaux
@@ -405,6 +413,13 @@ au test du §12.2.
 | 20 | Page de configuration : l'icône d'attente (`cp_panel_waiting`) n'était masquée qu'à la **dernière ligne** de `cp_equipement_display_init()`. Trois chemins laissaient donc la roue tourner indéfiniment, sans aucun message : une erreur JS dans une des trois fonctions d'initialisation, l'abandon au bout du compteur d'attente, et surtout **le compteur `g_cp_count_selector` jamais remis à zéro** — cumulatif sur toute la vie de la page, il finissait par faire partir en abandon immédiat toute nouvelle ouverture d'équipement. | **Corrigé** (lot 9, §16) |
 | 21 | Widget : la fin d'une dérogation temporaire apparaissait dans la liste des triggers (panneau réveil) comme un trigger ordinaire « Auto à 17h00 », et y était supprimable. La supprimer retirait l'échéance **sans repasser en automatique** : le radiateur restait en manuel pour une durée indéterminée. Par ailleurs, pendant une dérogation le pilotage ne vaut pas `auto`, donc la ligne « Ensuite … » disparaît : rien n'indiquait l'état dérogé ni son échéance. | **Corrigé** (lot 10, §17) |
 | 22 | La liste des équipements, fragment rechargé en ajax, se terminait par un `include_file()` de `plugin.template.js` et du JS du plugin, que la page principale charge déjà. Les écouteurs de `plugin.template.js` ne sont pas protégés contre un second chargement : chacun s'ajoutait, et un clic sur « Configuration » ouvrait autant de fenêtres superposées — **roue d'attente sans fin**. Présent dès l'ouverture de la page, qui appelle `refreshDeviceList()`, et aggravé à chaque retour à la liste. | **Corrigé** (lot 13, §18) |
+| 23 | Changer les modes alternatifs, les modes supportés ou le commutateur d'un radiateur n'appliquait pas le résultat. Les modes alternatifs n'étaient pas surveillés du tout. Pour les modes supportés, `cpPilotageChangeTo()` s'arrêtait aussitôt hors zone, le pilotage demandé étant déjà le pilotage courant. En manuel, le radiateur restait bloqué dans l'ancien mode ; en auto, il se corrigeait au `cron5` suivant. | **Corrigé** (lot 17, §13.25) |
+| 24 | La centrale pouvait être désactivée depuis « Configuration avancée ». Jeedom refuse alors ses commandes : plus de délestage possible. | **Corrigé** (lot 18, §13.26) |
+| 25 | Interface : l'assistant de température ajoutait la commande à l'ancienne valeur ; un nom vide affichait le contenu interne de l'objet ; modifier le programme par défaut était refusé sans le dire ; des commandes `On` / `Off` introuvables n'étaient signalées que dans le log, à l'exécution. | **Corrigé** (lot 19, §13.27) |
+| 26 | Une température de référence saisie en chiffres (`18`) était prise pour l'id d'une commande : `cmd::byId('18')->execCmd()`. Si la commande n° 18 est une action, elle était **exécutée à chaque affichage du widget** ; si c'est une info, sa valeur remplaçait la température. | **Corrigé** (lot 20, §13.28) |
+| 27 | Un ordre refusé (commutateur désactivé, absent ou en erreur) était perdu en manuel, en zone manuelle et en délestage : le pilotage était mis à jour, pas le mode, et rien ne le retentait. Redemander le même mode ne faisait rien. Un délestage pouvait donc laisser un radiateur chauffer. | **Corrigé** (lot 21, §13.29) |
+| 28 | Quatre cas d'enchaînement : un radiateur en zone, désactivé pendant un délestage, restait délesté à sa réactivation ; les radiateurs d'une zone désactivée restaient figés et refusaient les ordres ; la remise à `normal` de la centrale rallumait le chauffage fenêtre ouverte ; une fin de dérogation effaçait un trigger ordinaire posé à la même minute. | **Corrigé** (lot 22, §13.30) |
+| 29 | Interface : un nom de programme contenant `"` bloquait le widget de tous les équipements en auto, `;` et `\|` abîmaient la liste ; « Auto » disparaissait du panneau horloge après un aller-retour vers « Jusqu'à » (défaut du lot 12) ; « Annuler » sur le choix d'un équipement natif pouvait garder le premier de la liste ; `programme_select` avec un programme supprimé basculait sur le programme par défaut sans le dire. | **Corrigé** (lot 23, §13.31) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -960,6 +975,161 @@ Jeedom, c'est `plugin::byId()`, appelé par `core/php/jeePlugin.php`, qui la cha
 mise à jour, passer par ce point d'entrée :
 `php core/php/jeePlugin.php plugin_id=centralepilote function=update callInstallFunction=1`.
 
+### 13.25 Lot 17 (27/12/2026) : le mode réappliqué après un changement de configuration
+
+Ouvre la version `2.0.1-dev` (corrections seules, aucune migration).
+
+Corrige le point 23. `preSaveRadiateur()` mémorise aussi les `fallback_*` et `command_*` d'avant la
+sauvegarde. `postSaveRadiateur()` appelle `cpModeReapply()` si l'un d'eux, ou un `support_*`, a changé.
+
+`cpModeReapply()` recalcule le mode réel **sans toucher au pilotage**, dans l'ordre de priorité du §5 :
+bypass, zone, programme, mode manuel. Elle ne sauvegarde pas l'équipement, donc pas de boucle.
+L'exécution n'est forcée que si la commande **du mode en cours** a changé (autre commutateur) :
+modifier la commande d'un autre mode n'envoie rien au radiateur.
+
+L'activation d'un équipement le sauvegarde à nouveau, et `preSave()` remplace alors
+`_pre_save_cache`. `postSaveRadiateur()` travaille donc sur une copie locale, sans quoi un mode
+décoché en même temps que l'activation passait inaperçu.
+
+Vérifié sur jeedom-dev avec des radiateurs, une zone et des commutateurs virtuels jetables :
+
+| Changement | Avant | Après |
+|---|---|---|
+| Mode alternatif `eco` → `off`, hors zone et en zone | reste en `eco` | `off` |
+| `confort` décoché, radiateur en confort manuel | reste en `confort` | mode alternatif |
+| `confort` recoché | reste en mode alternatif | `confort` |
+| Autre commutateur | piloté au `cron5` suivant | piloté tout de suite |
+| `off` décoché pendant un délestage | non testé | mode alternatif, bypass conservé |
+
+### 13.26 Lot 18 (27/12/2026) : la centrale reste toujours active
+
+Corrige le point 24. `preSaveCentrale()` remet `isEnable` à 1 et l'écrit dans le log (WARNING).
+**Pas d'exception** : quand on désactive le plugin, Jeedom désactive et sauvegarde chacun de ses
+équipements, centrale comprise. Elle reste donc active en base pendant que le plugin est désactivé ;
+ses commandes sont alors sans effet, la classe du plugin n'étant plus chargée.
+
+Une centrale désactivée avant ce lot est réactivée à la mise à jour du plugin, par
+`cpCentraleCheckCmd()`.
+
+Vérifié sur jeedom-dev par une désactivation puis une réactivation complètes du plugin : les 16
+équipements retrouvent leur activation, leur visibilité, leur configuration et leurs valeurs.
+
+Piège de test : `plugin::setIsEnable()` ne se rejoue pas n'importe comment en ligne de commande.
+- La désactivation se termine par la suppression de `/tmp/jeedom/<plugin>`. Si ce dossier appartient à
+  un autre compte, `rrmdir()` appelle `sudo` et attend un mot de passe : le plugin reste à moitié
+  désactivé. S'il n'existe pas, `getTmpFolder()` le crée et appelle aussi `sudo`. Créer d'abord ce
+  dossier sous son propre compte, et limiter la durée (`timeout`).
+- Ne pas relancer une désactivation interrompue : elle écraserait `previousIsEnable`, qui sert à
+  rétablir les équipements. Mettre `active` à 0 en base, puis réactiver **dans un autre processus**
+  (`config` garde sa valeur en cache).
+- La réactivation remet le niveau de log du plugin à sa valeur par défaut.
+
+### 13.27 Lot 19 (27/12/2026) : l'interface dit ce qui ne va pas
+
+Corrige le point 25.
+
+| Sujet | Correction |
+|---|---|
+| Assistant de sélection | Pour un champ dont la clé contient `temperature`, la commande **remplace** la valeur. Pour les `statut_*`, qui sont des expressions, elle s'insère toujours au curseur. |
+| Nom vide | `save()` est surchargée et refuse avec un message court. Vaut pour la création, le renommage et tout appel par le code. |
+| Programme par défaut | Avertissement au clic sur « Sauvegarder », sans appel au serveur. La saisie reste à l'écran et peut être dupliquée. Le refus côté serveur (point 5) est conservé. |
+| Modes sans commande | Bandeau en tête de la configuration du radiateur : modes supportés dont la commande est vide ou incomplète (`#a# && `). Calculé à l'ouverture de l'équipement, donc aussi après une sauvegarde. |
+| Bouton « Supprimer » | Caché dans la fenêtre « Configuration avancée » du cœur quand la centrale est affichée, par la feuille de style `cp_style_centrale` activée via son attribut `media`. Elle est dans la page du plugin et disparaît avec elle. |
+
+Limite du dernier point : la même fenêtre ouverte depuis le dashboard ou l'analyse des équipements
+garde son bouton, le code du plugin n'y étant pas chargé. La suppression reste refusée (§13.13).
+
+### 13.28 Lot 20 (27/12/2026) : un nombre est une température, pas une commande
+
+Corrige le point 26, trouvé lors de la revue de code du 27/12/2026.
+
+`cpEqGetTemperatureCible()` teste d'abord si la valeur est un nombre (point ou virgule). Sinon, elle
+doit être une référence `#id#`, résolue par `cpCmdInfoFromRef()`, qui **refuse les commandes action** :
+`execCmd()` lit une info mais exécute une action. `cpEqGetTemperatureActuelle()` et
+`cpEqGetTemperatureActuelleCmdId()` passent par la même méthode.
+
+Au passage, une commande info valant `0` donne bien 0 °C : sous PHP 7, `0 == ''` est vrai et la valeur
+de la centrale la remplaçait.
+
+**Règle : ne jamais appeler `execCmd()` sur une commande choisie par l'utilisateur sans avoir vérifié
+son type.**
+
+### 13.29 Lot 21 (28/12/2026) : un ordre refusé est retenté
+
+Corrige le point 27. `cpModeDemande()`, extraite de `cpModeReapply()`, donne le mode que
+l'équipement devrait avoir maintenant (bypass, zone, programme, puis manuel).
+
+| Où | Ce qui change |
+|---|---|
+| `cpRefresh()` (`cron5` et commande `refresh`) | Si le mode demandé, après repli, diffère du mode enregistré, il est appliqué, et la comparaison aux statuts est sautée : elle remettrait l'ancien mode. |
+| `cpPilotageChangeTo()` | Une demande **manuelle** du pilotage déjà en cours appelle `cpModeReapply()`. Rien n'est envoyé si le mode est déjà le bon, donc un scénario qui répète le même ordre ne génère pas de trafic. |
+| `cpEchecLog()` | Un échec est retenté toutes les 5 minutes : la même erreur n'est signalée qu'une fois, puis en DEBUG. Le retour à la normale est signalé en INFO. Le dernier échec est gardé dans le cache de l'équipement. |
+| `cpModeAlternative()` | Le repli implicite passe d'INFO à DEBUG, la méthode étant appelée à chaque contrôle. Le mode demandé est indiqué dans le message du changement effectif. |
+
+Vérifié sur jeedom-dev avec un commutateur désactivé puis réactivé : manuel, bouton de nouveau
+appuyé, délestage, radiateur d'une zone. Sur les 8 radiateurs actifs du banc, le mode attendu est
+égal au mode en cours : la mise à jour ne provoque aucun changement.
+
+Limite : un ordre accepté par Jeedom mais perdu en route n'est vu que si le radiateur a des
+expressions de statut (`cpRefresh()` compare alors l'état réel, comme avant).
+
+### 13.30 Lot 22 (29/12/2026) : zones désactivées, fenêtres ouvertes, dérogation
+
+Corrige le point 28.
+
+| Cas | Comportement |
+|---|---|
+| Activation d'un radiateur ou d'une zone | `cpBypassSynchro()` aligne d'abord le bypass sur l'état de la centrale, **aussi pour un radiateur en zone**. |
+| Zone désactivée | Ses radiateurs restent actifs. Ils gardent leur mode, en manuel, avec une dérogation qui se termine en **hors-gel** environ 5 minutes plus tard. Leurs commandes et le délestage refonctionnent. Leurs anciens triggers sont retirés. La zone les reprend quand elle est réactivée. |
+| Centrale à `normal`, fenêtre ouverte | Le radiateur reste éteint jusqu'à `window_close`. Une fenêtre ouverte avant ou pendant un délestage est mémorisée (`fenetre_ouverte`) et appliquée à sa sortie, sans temporisation. `window_status` reste à `open`. |
+| Fin de dérogation et trigger à la même minute | Les deux sont gardés (§5.4). |
+
+**Choix de Vincent** : hors-gel plutôt que reprendre l'ancien pilotage du radiateur, que personne n'a
+plus en tête. Désactiver aussi les radiateurs a été écarté : cela ne les éteint pas, et les met hors
+de portée du délestage.
+
+**La dérogation est une idée de Vincent**, à la place d'un passage direct en hors-gel au `cron5`. Le
+changement à venir est visible tout de suite sur le widget (« Jusqu'à 12h15, puis Hors-Gel »), le
+bouton orange l'avance, et choisir un autre mode l'annule. L'info-bulle de ce bouton nomme maintenant
+le mode de retour quand ce n'est pas `auto`.
+
+Aucun ordre n'est envoyé à la sauvegarde de la zone : désactiver le plugin désactive aussi les zones.
+Pour la même raison, le message Jeedom part du `cron5` suivant (`cpZoneDesactiveeCheck()`), qui ne
+tourne pas quand le plugin est désactivé. `zone_desactivee` vaut 1 quand le radiateur est repris, 2
+quand l'utilisateur est prévenu. Vérifié par un cycle complet de désactivation et réactivation du
+plugin : aucun ordre à la désactivation, même état après.
+
+Radiateur en délestage ou fenêtre ouverte : pas de dérogation, le hors-gel est mémorisé et appliqué à
+la sortie du bypass.
+
+Conséquence à la mise à jour : si une zone était déjà désactivée, `cpZoneDesactiveeCheck()` reprend
+ses radiateurs actifs au premier `cron5`, de la même façon.
+
+Limite : pendant un délestage en éco ou en hors-gel, une fenêtre ouverte n'éteint pas le radiateur, le
+délestage restant prioritaire (§5).
+
+### 13.31 Lot 23 (29/12/2026) : les derniers défauts d'interface de la revue
+
+Corrige le point 29, et termine la revue de code du 27/12/2026 (points 26 à 29).
+
+| Sujet | Correction |
+|---|---|
+| Noms de programme | `cpProgNomValide()` remplace `"` `;` `\|` `\` par `'` `,` `-` `/`, à l'enregistrement et dans `cpProgValueList()` pour les noms déjà enregistrés. |
+| « Auto » dans le panneau horloge | Le bloc qui retire et remet l'option était **dans** le `if (p_derog)` : son `else` ne pouvait pas s'exécuter. Il en est sorti, dans les deux widgets. |
+| Choix d'un équipement natif | Le champ n'est modifié qu'au choix ou à la validation. Sans équipement actuel dans la liste, « Choisir ... » est affiché au lieu du premier équipement. |
+| Programme supprimé | `cpPilotageProgDemande()` garde le programme en cours, avec un WARNING et un message Jeedom. **Choix de Vincent** : un scénario périmé ne doit pas changer le chauffage. Les appels internes à `cpPilotageProgSelect()` gardent le repli sur le programme par défaut. |
+
+### 13.32 Lot 24 (29/12/2026) : version 2.0.1-beta
+
+`CP_VERSION`, `plugin_info/info.json` et le titre du changelog passent à `2.0.1-beta`. Contenu : lots 17
+à 23. Aucune migration. À la mise à jour, deux effets à connaître :
+
+- une centrale désactivée est réactivée (§13.26) ;
+- les radiateurs actifs d'une zone désactivée passent en hors-gel après quelques minutes (§13.30).
+
+À vérifier sur du matériel réel avant la 2.0.1 : les lots 17, 21 et 22 changent le moment où les ordres
+partent, et n'ont été testés que sur des commutateurs virtuels.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -1002,12 +1172,19 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_triggers.php` | `cpEqClockTriggerTick()` : trigger échu, à venir, `time` absent, `mode` absent, type inconnu, valeur non tabulaire | C23 |
 | `test_prog_next_change_time.php` | `cpProgNextChangeTime()` et `cpProgDerogationEndTime()` : transitions proches, lointaines, absentes, créneaux identiques ignorés, passages de minuit et de dimanche à lundi, mode demi-heure, passage à l'heure d'été, encadrement 1 h / 24 h, compatibilité de `cpProgNextModeFromClockTick()` sans le nouveau paramètre | lot 7 |
 | `test_derogation.php` | `cpPilotageTempChangeTo()`, `cpPilotageDerogationCancel()` et `cpEqClockTriggerTick()` avec dérogation : ordre des appels, remplacement, refus sans effet de bord (dérogation existante intacte), conservation des triggers ordinaires, annulation par un trigger ordinaire ; échéance et mode de retour choisis, refus d'une échéance passée ou d'un mode de retour inconnu ; `cpPilotageDerogationEnd()` : liste absente ou corrompue, triggers ordinaires seuls, dérogation seule ou mêlée à d'autres, date absente ou mal formée, cohérence avec la pose et l'annulation | lot 7, 21 |
+| `test_mode_reapply.php` | `cpModeReapply()` : mode retenu en manuel, auto, zone, délestage et fenêtre ouverte, zone absente ou sans mode, équipement désactivé ; `postSaveRadiateur()` : ce qui déclenche ou non une réapplication, forçage réservé à la commande du mode en cours, activation simultanée | 23 |
+| `test_centrale_active.php` | `preSaveCentrale()` : désactivation annulée avec un avertissement, sans exception ; `cpCentraleCheckCmd()` : centrale désactivée en base réactivée, pas de sauvegarde inutile sinon | 24 |
+| `test_js_interface.php` | JavaScript sous node avec un faux DOM : l'assistant remplace une température et insère dans un statut ; `cp_modes_sans_commande()` ; sauvegarde du programme par défaut refusée ; « Auto » dans le panneau horloge des deux widgets ; choix, validation et annulation d'un équipement natif. Suite ignorée si `node` est absent. | 25 |
+| `test_temperature.php` | `cpEqGetTemperatureCible()` : nombre jamais pris pour un id, virgule, commande info, valeur 0, sans valeur, supprimée ; `cpEqGetTemperatureActuelle()` ; une commande action n'est jamais exécutée | 26 |
+| `test_ordre_perdu.php` | `cpRefresh()` : nouvelle tentative d'un ordre non exécuté, avec ou sans statut, sans réappliquer l'ancien mode ; `cpPilotageChangeTo()` : demande manuelle répétée | 27 |
+| `test_bypass_zone.php` | Fenêtre ouverte avant ou pendant un délestage, fermeture, temporisation ; zone désactivée : mode gardé, dérogation vers hors-gel, message différé et unique, triggers retirés, radiateur délesté ; fin de dérogation et trigger à la même minute | 28 |
+| `test_programme.php` | `cpProgNomValide()`, `cpProgValueList()` et `cpProgSave()` : caractères remplacés, un élément par programme ; `cpPilotageProgDemande()` : programme inexistant, programme gardé et message | 29 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 156 tests répartis en 11 suites.
+Total : 248 tests répartis en 18 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.

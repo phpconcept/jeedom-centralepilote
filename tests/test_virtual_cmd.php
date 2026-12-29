@@ -26,8 +26,11 @@ cp_build_class('
   public static $logs = array();
   public static function log($l, $m) { self::$logs[] = "[$l] $m"; }
   public function getIsEnable() { return true; }
+  public $cache = array();
   public function getName() { return "EQ"; }
-', array('cpVirtualCmdCheck', 'cpExecuteVirtualCmd'));
+  public function getCache($k, $d = "") { return $this->cache[$k] ?? $d; }
+  public function setCache($k, $v) { $this->cache[$k] = $v; }
+', array('cpVirtualCmdCheck', 'cpExecuteVirtualCmd', 'cpEchecLog'));
 
 new cmd(10, 'action', new fake_eq(true));
 new cmd(11, 'action', new fake_eq(true));
@@ -40,7 +43,7 @@ new cmd(16, 'action', new fake_eq(true), 'error');
 $eq = new centralepilote();
 function essai($p_expr) {
   global $eq;
-  cmd::$executees = array(); centralepilote::$logs = array();
+  cmd::$executees = array(); centralepilote::$logs = array(); $eq->cache = array();
   $r = $eq->cpExecuteVirtualCmd($p_expr);
   return array($r, cmd::$executees);
 }
@@ -64,5 +67,20 @@ cp_test::eq('Error à l\'exécution (PHP 7+)', array(0, array(10)),  essai('#10#
 centralepilote::$logs = array();
 $eq->cpExecuteVirtualCmd('#10# && #99999#');
 cp_test::ok('erreur journalisée en ERROR', strpos(implode('', centralepilote::$logs), '[error]') !== false);
+
+cp_test::suite('Erreur répétée : signalée une seule fois');
+function niveaux() { return array_map(function ($l) { return substr($l, 1, strpos($l, ']') - 1); }, centralepilote::$logs); }
+centralepilote::$logs = array(); $eq->cache = array();
+$eq->cpExecuteVirtualCmd('#13#'); $eq->cpExecuteVirtualCmd('#13#'); $eq->cpExecuteVirtualCmd('#13#');
+cp_test::eq('même échec trois fois -> une erreur, puis debug', array('error', 'debug', 'debug'), niveaux());
+centralepilote::$logs = array();
+$eq->cpExecuteVirtualCmd('#15#');
+cp_test::eq('échec différent -> nouvelle erreur', array('error'), niveaux());
+centralepilote::$logs = array();
+$eq->cpExecuteVirtualCmd('#10#'); $eq->cpExecuteVirtualCmd('#10#');
+cp_test::eq('retour à la normale -> signalé une fois', array('info'), niveaux());
+centralepilote::$logs = array();
+$eq->cpExecuteVirtualCmd('#15#');
+cp_test::eq('nouvelle panne après un succès -> de nouveau une erreur', array('error'), niveaux());
 
 exit(cp_test::bilan());

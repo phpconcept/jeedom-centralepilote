@@ -13,6 +13,11 @@
     </div>
   </div>
 
+  <div id="cp_alerte_commandes" class="alert alert-warning" style="display:none;">
+    <i class="fas fa-exclamation-triangle"></i> {{Aucune commande valide pour les modes :}} <b id="cp_alerte_commandes_modes"></b>.
+    {{Avec un commutateur, le plugin cherche les commandes nommées On et Off : renommez-les, ou choisissez Virtuel pour saisir les commandes vous-même.}}
+  </div>
+
   <div class="form-group">
       <label class="col-lg-2 control-label">{{Constitution du Fil-pilote}}
       <sup><i class="fa fa-question-circle tooltips" title="{{Indiquer comment est constitué le fil pilote, à partir de quels équipements et commandes.}}"></i></sup>
