@@ -409,6 +409,7 @@ au test du §12.2.
 | 24 | La centrale pouvait être désactivée depuis « Configuration avancée ». Jeedom refuse alors ses commandes : plus de délestage possible. | **Corrigé** (lot 18, §13.26) |
 | 25 | Interface : l'assistant de température ajoutait la commande à l'ancienne valeur ; un nom vide affichait le contenu interne de l'objet ; modifier le programme par défaut était refusé sans le dire ; des commandes `On` / `Off` introuvables n'étaient signalées que dans le log, à l'exécution. | **Corrigé** (lot 19, §13.27) |
 | 26 | Une température de référence saisie en chiffres (`18`) était prise pour l'id d'une commande : `cmd::byId('18')->execCmd()`. Si la commande n° 18 est une action, elle était **exécutée à chaque affichage du widget** ; si c'est une info, sa valeur remplaçait la température. | **Corrigé** (lot 20, §13.28) |
+| 27 | Un ordre refusé (commutateur désactivé, absent ou en erreur) était perdu en manuel, en zone manuelle et en délestage : le pilotage était mis à jour, pas le mode, et rien ne le retentait. Redemander le même mode ne faisait rien. Un délestage pouvait donc laisser un radiateur chauffer. | **Corrigé** (lot 21, §13.29) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -1042,6 +1043,25 @@ de la centrale la remplaçait.
 **Règle : ne jamais appeler `execCmd()` sur une commande choisie par l'utilisateur sans avoir vérifié
 son type.**
 
+### 13.29 Lot 21 (28/12/2026) : un ordre refusé est retenté
+
+Corrige le point 27. `cpModeDemande()`, extraite de `cpModeReapply()`, donne le mode que
+l'équipement devrait avoir maintenant (bypass, zone, programme, puis manuel).
+
+| Où | Ce qui change |
+|---|---|
+| `cpRefresh()` (`cron5` et commande `refresh`) | Si le mode demandé, après repli, diffère du mode enregistré, il est appliqué, et la comparaison aux statuts est sautée : elle remettrait l'ancien mode. |
+| `cpPilotageChangeTo()` | Une demande **manuelle** du pilotage déjà en cours appelle `cpModeReapply()`. Rien n'est envoyé si le mode est déjà le bon, donc un scénario qui répète le même ordre ne génère pas de trafic. |
+| `cpEchecLog()` | Un échec est retenté toutes les 5 minutes : la même erreur n'est signalée qu'une fois, puis en DEBUG. Le retour à la normale est signalé en INFO. Le dernier échec est gardé dans le cache de l'équipement. |
+| `cpModeAlternative()` | Le repli implicite passe d'INFO à DEBUG, la méthode étant appelée à chaque contrôle. Le mode demandé est indiqué dans le message du changement effectif. |
+
+Vérifié sur jeedom-dev avec un commutateur désactivé puis réactivé : manuel, bouton de nouveau
+appuyé, délestage, radiateur d'une zone. Sur les 8 radiateurs actifs du banc, le mode attendu est
+égal au mode en cours : la mise à jour ne provoque aucun changement.
+
+Limite : un ordre accepté par Jeedom mais perdu en route n'est vu que si le radiateur a des
+expressions de statut (`cpRefresh()` compare alors l'état réel, comme avant).
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -1088,12 +1108,13 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_centrale_active.php` | `preSaveCentrale()` : désactivation annulée avec un avertissement, sans exception ; `cpCentraleCheckCmd()` : centrale désactivée en base réactivée, pas de sauvegarde inutile sinon | 24 |
 | `test_js_interface.php` | JavaScript sous node avec un faux DOM : l'assistant remplace une température et insère dans un statut ; `cp_modes_sans_commande()` ; sauvegarde du programme par défaut refusée. Suite ignorée si `node` est absent. | 25 |
 | `test_temperature.php` | `cpEqGetTemperatureCible()` : nombre jamais pris pour un id, virgule, commande info, valeur 0, sans valeur, supprimée ; `cpEqGetTemperatureActuelle()` ; une commande action n'est jamais exécutée | 26 |
+| `test_ordre_perdu.php` | `cpRefresh()` : nouvelle tentative d'un ordre non exécuté, avec ou sans statut, sans réappliquer l'ancien mode ; `cpPilotageChangeTo()` : demande manuelle répétée | 27 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 197 tests répartis en 15 suites.
+Total : 211 tests répartis en 16 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.

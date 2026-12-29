@@ -268,6 +268,9 @@ Release v2.0.1 (en développement) :
   - Une température de référence saisie en chiffres (par exemple 18), dans un radiateur ou une
     zone, pouvait être prise pour un numéro de commande et déclencher l'équipement correspondant
     à chaque affichage du widget. Un nombre est maintenant toujours une température.
+  - Un ordre refusé parce que le commutateur était indisponible était perdu, y compris un
+    délestage. Il est maintenant retenté toutes les 5 minutes, ou en appuyant de nouveau sur le
+    bouton. L'erreur n'est signalée qu'une fois dans le log.
   - L'assistant de sélection d'une température remplace l'ancienne valeur, au lieu de s'y ajouter.
 - Améliorations :
   - La configuration d'un radiateur signale les modes qui n'ont pas de commande valide, par

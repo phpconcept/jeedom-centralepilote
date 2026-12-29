@@ -29,7 +29,7 @@ cp_build_class('
   public function cpPilotageGetAdminValue() { return $this->cpGetConf("pilotage"); }
   public function cpModeGetFromCmd() { return $this->mode; }
   public function cpModeChangeTo($m, $f = false) { $this->appels[] = "mode:".$m.($f ? ":force" : ""); }
-  public function cpEqClockTick($j = "", $h = "", $mn = "", $f = false) { $this->appels[] = "tick".($f ? ":force" : ""); }
+  public static function cpProgModeFromClockTick($id, $j, $h, $mn) { return "eco"; }
   public function cpCmdResetDisplay() { $this->appels[] = "affichage"; }
   public function cpEqChangeToEnable() {
     $this->appels[] = "activation";
@@ -38,7 +38,7 @@ cp_build_class('
   public function cpEqChangeToDisable() {}
   public function cpPilotageExitFromZone() { $this->appels[] = "sortie_zone"; }
   public function cpPilotageChangeToZone() { $this->appels[] = "entree_zone"; }
-', array('cpModeReapply', 'postSaveRadiateur'));
+', array('cpModeDemande', 'cpModeReapply', 'postSaveRadiateur'));
 
 const MODES = array('confort','confort_1','confort_2','eco','horsgel','off');
 
@@ -71,7 +71,7 @@ cp_test::suite('cpModeReapply : quel mode réappliquer');
 eqLogic::$zones = array('676' => new zone_bouchon('horsgel'), '677' => new zone_bouchon(''));
 foreach (array(
   'manuel -> mode demandé'                        => array(array(), array('mode:confort')),
-  'auto -> programme'                             => array(array('pilotage'=>'auto'), array('tick')),
+  'auto -> programme'                             => array(array('pilotage'=>'auto'), array('mode:eco')),
   'zone -> mode de la zone, pas celui du radiateur' => array(array('zone'=>'676'), array('mode:horsgel')),
   'zone sans mode connu -> rien'                  => array(array('zone'=>'677'), array()),
   'zone disparue -> rien, sans erreur'            => array(array('zone'=>'999'), array()),
@@ -88,7 +88,7 @@ foreach (array(
 $e = rad(); $e->enable = 0; $e->cpModeReapply(true);
 cp_test::eq('équipement désactivé -> rien', array(), $e->appels);
 $e = rad(array('pilotage'=>'auto')); $e->cpModeReapply(true);
-cp_test::eq('le forçage est transmis en auto', array('tick:force'), $e->appels);
+cp_test::eq('le forçage est transmis en auto', array('mode:eco:force'), $e->appels);
 
 cp_test::suite('postSaveRadiateur : quand réappliquer');
 cp_test::eq('rien de changé -> rien', array(), sauve(rad(), array()));

@@ -3117,6 +3117,19 @@ class centralepilote extends eqLogic {
         return;
       }
 
+      // ----- Le dernier ordre n'a pas pu être exécuté (commutateur indisponible, ...) :
+      //       nouvelle tentative. A faire avant de comparer aux statuts, sinon c'est
+      //       l'ancien mode qui serait réappliqué.
+      $v_attendu = $this->cpModeDemande();
+      if ($v_attendu != '') {
+        $v_attendu = $this->cpModeAlternative($v_attendu);
+      }
+      if (($v_attendu != '') && ($v_attendu != $v_mode)) {
+        centralepilote::log('debug', "Equipement '".$this->getName()."' : mode '".$v_mode."', attendu '".$v_attendu."', nouvelle tentative");
+        $this->cpModeChangeTo($v_attendu);
+        return;
+      }
+
       // ----- Quick check the expected status
       if (jeedom::evaluateExpression($this->getConfiguration('statut_'.$v_mode, '')) == 1) {
         // ----- Everything is ok
@@ -3176,7 +3189,7 @@ class centralepilote extends eqLogic {
       $v_error = '';
       $v_cmd_list = $this->cpVirtualCmdCheck($p_virtual_cmd, $v_error);
       if ($v_cmd_list === false) {
-        centralepilote::log('error',  "Equipement '".$this->getName()."' : ".$v_error.". Aucune commande exécutée, état inchangé.");
+        $this->cpEchecLog("Equipement '".$this->getName()."' : ".$v_error.". Aucune commande exécutée, état inchangé.");
         return(0);
       }
 
@@ -3186,12 +3199,39 @@ class centralepilote extends eqLogic {
           $v_cmd->execCmd($p_options);
         }
         catch (\Throwable $e) {
-          centralepilote::log('error',  "Equipement '".$this->getName()."' : échec de la commande '".$v_cmd->getHumanName()."' (".$e->getMessage().")"
+          $this->cpEchecLog("Equipement '".$this->getName()."' : échec de la commande '".$v_cmd->getHumanName()."' (".$e->getMessage().")"
                                       .(($v_i > 0) ? ", ".$v_i." commande(s) déjà exécutée(s)" : "").". Etat inchangé.");
           return(0);
         }
       }
+      $this->cpEchecLog('');
       return(1);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
+     * Method : cpEchecLog()
+     * Description :
+     *   Signale l'échec d'un ordre. Il est retenté toutes les 5 minutes : la même
+     *   erreur n'est signalée qu'une fois, puis en debug jusqu'au prochain succès.
+     * Parameters :
+     *   $p_message : message d'erreur, ou '' quand l'ordre a été exécuté
+     * Returned value : none
+     * ---------------------------------------------------------------------------
+     */
+    public function cpEchecLog($p_message) {
+      $v_dernier = $this->getCache('dernier_echec', '');
+      if ($p_message == '') {
+        if ($v_dernier != '') {
+          centralepilote::log('info', "Equipement '".$this->getName()."' : de nouveau joignable, ordre exécuté.");
+          $this->setCache('dernier_echec', '');
+        }
+        return;
+      }
+      centralepilote::log((($v_dernier == $p_message) ? 'debug' : 'error'), $p_message);
+      if ($v_dernier != $p_message) {
+        $this->setCache('dernier_echec', $p_message);
+      }
     }
     /* -------------------------------------------------------------------------*/
 
@@ -3275,7 +3315,7 @@ class centralepilote extends eqLogic {
         for ($d = 1; $d < count($v_order); $d++) {
           foreach (array($v_index + $d, $v_index - $d) as $i) {
             if (($i >= 0) && ($i < count($v_order)) && ($this->cpGetConf('support_'.$v_order[$i]) == 1)) {
-              centralepilote::log('info',  "Equipement '".$this->getName()."' : pas de repli valide pour '".$p_mode."', utilise '".$v_order[$i]."'");
+              centralepilote::log('debug',  "Equipement '".$this->getName()."' : pas de repli valide pour '".$p_mode."', utilise '".$v_order[$i]."'");
               return($v_order[$i]);
             }
           }
@@ -3310,6 +3350,7 @@ class centralepilote extends eqLogic {
       if ($this->cpGetType() == 'radiateur') {
 
         // ----- Look for alternative mode
+        $v_mode_demande = $p_mode;
         $p_mode = $this->cpModeAlternative($p_mode);
         if ($p_mode == '') {
           return;
@@ -3352,7 +3393,7 @@ class centralepilote extends eqLogic {
         $this->checkAndUpdateCmd('etat', centralepilote::cpModeGetName($p_mode));
         $this->checkAndUpdateCmd('mode_code', $p_mode);
         
-        centralepilote::log('info',  "Equipement '".$this->getName()."' change mode to '".$p_mode."'");
+        centralepilote::log('info',  "Equipement '".$this->getName()."' change mode to '".$p_mode."'".(($p_mode != $v_mode_demande) ? " (mode '".$v_mode_demande."' non supporté)" : ''));
       }
 
       else if ($this->cpGetType() == 'zone') {
@@ -3384,11 +3425,42 @@ class centralepilote extends eqLogic {
 
 
     /**---------------------------------------------------------------------------
+     * Method : cpModeDemande()
+     * Description :
+     *   Mode que l'équipement devrait avoir maintenant, avant prise en compte des
+     *   modes supportés. Priorités : bypass (délestage, fenêtre ouverte), zone,
+     *   programme, puis mode manuel.
+     * Parameters : aucun
+     * Returned value : code du mode, ou '' s'il n'est pas connu
+     * ---------------------------------------------------------------------------
+     */
+    public function cpModeDemande() {
+      $v_bypass_type = $this->cpGetConf('bypass_type');
+      if ($v_bypass_type == 'open_window') {
+        return('off');
+      }
+      if ($v_bypass_type == 'delestage') {
+        $v_bypass_mode = $this->cpGetConf('bypass_mode');
+        return(($v_bypass_mode == 'delestage') ? 'off' : $v_bypass_mode);
+      }
+      if ($this->cpPilotageIsZone()) {
+        $v_zone = eqLogic::byId($this->cpGetConf('zone'));
+        return(is_object($v_zone) ? $v_zone->cpModeGetFromCmd() : '');
+      }
+      $v_pilotage = $this->cpPilotageGetAdminValue();
+      if ($v_pilotage == 'auto') {
+        $v_jour_nom = [1=>'lundi',2=>'mardi',3=>'mercredi',4=>'jeudi',5=>'vendredi',6=>'samedi',7=>'dimanche'];
+        return(centralepilote::cpProgModeFromClockTick($this->cpGetConf('programme_id'), $v_jour_nom[date('N')], date('G'), date('i')));
+      }
+      return($v_pilotage);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpModeReapply()
      * Description :
-     *   Recalcule le mode réel d'un radiateur après un changement de sa
-     *   configuration, sans toucher à son pilotage. Priorités : bypass (délestage,
-     *   fenêtre ouverte), zone, programme, puis mode manuel.
+     *   Applique le mode demandé, sans toucher au pilotage. Sert après un changement
+     *   de configuration, et quand un ordre n'a pas pu être exécuté.
      *   cpPilotageChangeTo() ne convient pas : elle ne fait rien quand le pilotage
      *   demandé est déjà le pilotage courant.
      * Parameters :
@@ -3397,30 +3469,10 @@ class centralepilote extends eqLogic {
      * ---------------------------------------------------------------------------
      */
     public function cpModeReapply($p_force=false) {
-      if (!$this->cpIsType('radiateur') || !$this->getIsEnable()) {
+      if (!$this->cpIsType(array('radiateur','zone')) || !$this->getIsEnable()) {
         return;
       }
-
-      $v_bypass_type = $this->cpGetConf('bypass_type');
-      if ($v_bypass_type == 'open_window') {
-        $v_mode = 'off';
-      }
-      else if ($v_bypass_type == 'delestage') {
-        $v_bypass_mode = $this->cpGetConf('bypass_mode');
-        $v_mode = ($v_bypass_mode == 'delestage') ? 'off' : $v_bypass_mode;
-      }
-      else if ($this->cpPilotageIsZone()) {
-        $v_zone = eqLogic::byId($this->cpGetConf('zone'));
-        $v_mode = is_object($v_zone) ? $v_zone->cpModeGetFromCmd() : '';
-      }
-      else if ($this->cpPilotageGetAdminValue() == 'auto') {
-        $this->cpEqClockTick('', '', '', $p_force);
-        return;
-      }
-      else {
-        $v_mode = $this->cpPilotageGetAdminValue();
-      }
-
+      $v_mode = $this->cpModeDemande();
       if ($v_mode != '') {
         $this->cpModeChangeTo($v_mode, $p_force);
       }
@@ -3567,6 +3619,11 @@ class centralepilote extends eqLogic {
       // ----- look if already the same pilotage mode
       if (($v_pilotage_current == $p_pilotage) && (!$p_force)) {
         centralepilote::log('debug',  "Equipement '".$this->getName()."' is already in pilotage mode '".$p_pilotage."', skip.");
+        // ----- Demande manuelle répétée : le dernier ordre a pu échouer. N'envoie rien
+        //       si le mode est déjà le bon.
+        if ($p_manual) {
+          $this->cpModeReapply();
+        }
         return;
       }
       
