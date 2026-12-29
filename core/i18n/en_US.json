@@ -254,6 +254,8 @@
         "#": "#"
     },
     "plugins/centralepilote/core/class/centralepilote.class.php": {
+        "Zone '%s' désactivée : ses radiateurs (%s) gardent leur mode quelques minutes puis passent en Hors-Gel, sauf si un autre mode est choisi. La zone les reprendra quand elle sera réactivée." : "Zone '%s' disabled: its heaters (%s) keep their mode for a few minutes then switch to Off-Gel, unless another mode is chosen. The zone will take them back when it is enabled again.",
+        "Passer en %s maintenant" : "Switch to %s now",
         "Le nom de l'équipement ne peut pas être vide." : "The equipment name cannot be empty.",
         "Forcer la sortie du délestage" : "Force exit from load shedding",
         "Fin de délestage à" : "End of load shedding at",

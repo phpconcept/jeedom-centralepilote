@@ -25,7 +25,9 @@ cp_build_class('
   public function getIsEnable() { return $this->enable; }
   public function cpGetConf($k) { return $this->conf[$k] ?? ""; }
   public function getConfiguration($k, $d = "") { return $this->conf[$k] ?? $d; }
-  public function cpPilotageIsZone() { return $this->cpGetConf("zone") != ""; }
+  public $zone_inactive = false;
+  public function cpPilotageIsZone() { return ($this->cpGetConf("zone") != "") && !$this->zone_inactive; }
+  public function cpZoneDesactiveeATraiter() { return $this->zone_inactive; }
   public function cpPilotageGetAdminValue() { return $this->cpGetConf("pilotage"); }
   public function cpModeGetFromCmd() { return $this->mode; }
   public function cpModeChangeTo($m, $f = false) { $this->appels[] = "mode:".$m.($f ? ":force" : ""); }
@@ -87,6 +89,8 @@ foreach (array(
 }
 $e = rad(); $e->enable = 0; $e->cpModeReapply(true);
 cp_test::eq('équipement désactivé -> rien', array(), $e->appels);
+$e = rad(array('zone'=>'676', 'pilotage'=>'confort')); $e->zone_inactive = true; $e->mode = 'eco'; $e->cpModeReapply();
+cp_test::eq('zone désactivée, pas encore reprise -> mode en cours conservé', array('mode:eco'), $e->appels);
 $e = rad(array('pilotage'=>'auto')); $e->cpModeReapply(true);
 cp_test::eq('le forçage est transmis en auto', array('mode:eco:force'), $e->appels);
 

@@ -271,6 +271,16 @@ Release v2.0.1 (en développement) :
   - Un ordre refusé parce que le commutateur était indisponible était perdu, y compris un
     délestage. Il est maintenant retenté toutes les 5 minutes, ou en appuyant de nouveau sur le
     bouton. L'erreur n'est signalée qu'une fois dans le log.
+  - Quand une zone est désactivée, ses radiateurs ne restent plus figés dans leur dernier mode.
+    Ils redeviennent pilotables, gardent leur mode environ 5 minutes, puis passent en Hors-Gel.
+    Le widget l'annonce, et choisir un autre mode l'annule. La zone reprend ses radiateurs quand
+    elle est réactivée. Attention : cela vaut aussi, dès la mise à jour, pour une zone déjà
+    désactivée.
+  - Un radiateur dont la fenêtre est ouverte ne se rallume plus à la fin d'un délestage, ou
+    quand la centrale est remise en mode normal. Il attend la fermeture de la fenêtre.
+  - Un radiateur en zone, désactivé pendant un délestage puis réactivé après, ne reste plus
+    bloqué en délestage.
+  - Une dérogation qui se termine à la même minute qu'un changement programmé ne l'efface plus.
   - L'assistant de sélection d'une température remplace l'ancienne valeur, au lieu de s'y ajouter.
 - Améliorations :
   - La configuration d'un radiateur signale les modes qui n'ont pas de commande valide, par
