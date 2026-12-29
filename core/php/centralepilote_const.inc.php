@@ -17,7 +17,7 @@
 */
 
   // ----- Current version
-  define('CP_VERSION', '2.0.1-dev');
+  define('CP_VERSION', '2.0.1-beta');
 
 
 ?>

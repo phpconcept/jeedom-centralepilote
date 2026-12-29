@@ -1119,6 +1119,17 @@ Corrige le point 29, et termine la revue de code du 27/12/2026 (points 26 à 29)
 | Choix d'un équipement natif | Le champ n'est modifié qu'au choix ou à la validation. Sans équipement actuel dans la liste, « Choisir ... » est affiché au lieu du premier équipement. |
 | Programme supprimé | `cpPilotageProgDemande()` garde le programme en cours, avec un WARNING et un message Jeedom. **Choix de Vincent** : un scénario périmé ne doit pas changer le chauffage. Les appels internes à `cpPilotageProgSelect()` gardent le repli sur le programme par défaut. |
 
+### 13.32 Lot 24 (29/12/2026) : version 2.0.1-beta
+
+`CP_VERSION`, `plugin_info/info.json` et le titre du changelog passent à `2.0.1-beta`. Contenu : lots 17
+à 23. Aucune migration. À la mise à jour, deux effets à connaître :
+
+- une centrale désactivée est réactivée (§13.26) ;
+- les radiateurs actifs d'une zone désactivée passent en hors-gel après quelques minutes (§13.30).
+
+À vérifier sur du matériel réel avant la 2.0.1 : les lots 17, 21 et 22 changent le moment où les ordres
+partent, et n'ont été testés que sur des commutateurs virtuels.
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
