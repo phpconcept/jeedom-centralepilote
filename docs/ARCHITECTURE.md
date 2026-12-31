@@ -422,6 +422,7 @@ au test du §12.2.
 | 29 | Interface : un nom de programme contenant `"` bloquait le widget de tous les équipements en auto, `;` et `\|` abîmaient la liste ; « Auto » disparaissait du panneau horloge après un aller-retour vers « Jusqu'à » (défaut du lot 12) ; « Annuler » sur le choix d'un équipement natif pouvait garder le premier de la liste ; `programme_select` avec un programme supprimé basculait sur le programme par défaut sans le dire. | **Corrigé** (lot 23, §13.31) |
 | 30 | PHP 8 : une heure illisible (`demain`) passée à `date()` provoque une erreur fatale. Dans une dérogation, elle arrivait **après** l'application du mode : l'équipement y restait sans retour prévu. PHP 7.4 donnait un simple avertissement. | **Corrigé** (lot 25, §13.33) |
 | 31 | À sa première activation, un radiateur dont les commandes de programme sont vides (radiateur dupliqué) passait au programme par défaut, et la configuration était écrasée. | **Corrigé** (lot 26, §13.34) |
+| 32 | Une zone dupliquée était prise pour une zone neuve : réglages remis aux valeurs par défaut, et copie active avec des commandes de programme vides. | **Corrigé** (lot 27, §13.35) |
 
 ## 12. Banc de test (jeedom-dev)
 
@@ -1160,6 +1161,18 @@ Jeedom 4.6.3) avec 8 radiateurs, une zone et des commutateurs virtuels. Ordres, 
 retardée, fenêtre ouverte, dérogation et mode auto sont corrects, sans avertissement PHP ; écrans vérifiés
 par Vincent.
 
+### 13.35 Lot 27 (31/12/2026) : duplication d'une zone
+
+Corrige le point 32. `preSaveZone()` reconnaît une copie comme `preSaveRadiateur()` : id vide mais
+`nature_fil_pilote` déjà remplie.
+
+| Sujet | Choix |
+|---|---|
+| Conservé | Modes supportés, pilotage, programme, températures de référence. |
+| Vidé | Commande de température, déclencheurs, délestage en cours. |
+| Activation | Copie désactivée (**choix de Vincent**), avec un WARNING. À l'activation, `cpPilotageProgInit()` remplit les commandes de programme (§13.34). |
+| Radiateurs | Ils restent dans la zone d'origine : la copie n'en a aucun. |
+
 ## 14. Tests automatisés
 
 ### 14.1 Lancer les tests
@@ -1209,12 +1222,13 @@ et une classe ne peut être déclarée qu'une fois par processus. C'est le rôle
 | `test_ordre_perdu.php` | `cpRefresh()` : nouvelle tentative d'un ordre non exécuté, avec ou sans statut, sans réappliquer l'ancien mode ; `cpPilotageChangeTo()` : demande manuelle répétée | 27 |
 | `test_bypass_zone.php` | Fenêtre ouverte avant ou pendant un délestage, fermeture, temporisation ; zone désactivée : mode gardé, dérogation vers hors-gel, message différé et unique, triggers retirés, radiateur délesté ; fin de dérogation et trigger à la même minute ; heure de trigger illisible, retrait dans une liste absente | 28, 30 |
 | `test_programme.php` | `cpProgNomValide()`, `cpProgValueList()` et `cpProgSave()` : caractères remplacés, un élément par programme ; `cpPilotageProgDemande()` : programme inexistant, programme gardé et message ; `cpPilotageProgInit()` : programme de la première activation | 29, 31 |
+| `test_copie_zone.php` | `preSaveZone()` : zone dupliquée (réglages conservés, états vidés, désactivée), zone neuve, zone existante | 32 |
 | `test_js_save_eqlogic.php` | `saveEqLogic()` (JavaScript, exécuté sous node avec un faux DOM) : champs gardés et retirés pour chacune des trois natures, clé commune homonyme d'un champ d'un panneau étranger, type inconnu sans effet. Suite ignorée si `node` est absent. | 19, §15 |
 | `test_js_display_init.php` | `cp_equipement_display_init()` (JavaScript sous node avec un faux DOM) : masquage de `cp_panel_waiting` pour les trois natures, pour un type inconnu, à l'abandon sur compteur, et **même quand l'initialisation lève une erreur** ; attente conservée tant que l'équipement n'est pas chargé ; remise à zéro du compteur à chaque ouverture. Suite ignorée si `node` est absent. | 20, §16 |
 | `test_js_widget.php` | `cpWidgetText()` (apostrophe, guillemet, antislash, texte ordinaire, chaîne vide) ; la règle « tout libellé affecté à une substitution de `toHtml_radiateur()` passe par `cpWidgetText()` » vérifiée sur le source. Le script des deux widgets reste syntaxiquement valide une fois les substitutions `#...#` remplacées, avec un libellé contenant une apostrophe. Porte sa propre contre-épreuve : le contrôle doit échouer si l'on rétablit la comparaison sur le libellé traduit. Suite ignorée si `node` est absent. | 21, §17.3 |
 | `test_statique.php` | Contrôles sur les sources : syntaxe de tous les fichiers PHP, `CP_VERSION` égal à `info.json`, `en_US.json` décodable et clés préfixées, et garde-fous contre le retour des défauts corrigés (`version_compare`, `!= 1` dans `cpCmdHide`, `is_numeric` avant `round`, `temp_ref_*`, `$p_force_exit`, refus de suppression de la centrale, absence de `cron15` et du raccourci `tick`, aucune ligne de code morte en `//`, aucune clé de configuration en double dans la page, tout panneau déclaré dans `g_cp_nature_panels`, dérogation présente et annulable dans les deux widgets, fin de dérogation exclue de la liste des triggers, libellés traduits sous la clé du fichier qui les émet, script testant un drapeau et non un libellé traduit, aucun script chargé par un fragment ajax) | 5, 8, 9, 11, 12, 13, 14, 19, 21, C21-C24 |
 
-Total : 273 tests répartis en 18 suites.
+Total : 279 tests répartis en 19 suites.
 
 Le bouchon de `test_prog_next_change_time.php` redéclare `CP_DEROGATION_DUREE_MIN` / `_MAX` : les
 modifier dans la classe impose de les modifier aussi dans le test.

@@ -1674,6 +1674,19 @@ class centralepilote extends eqLogic {
       // The trick is that before the first save the eq is not in the DB so it has not yet a deviceId
       // In my plugin I need to remember I first save the device in javscript with the sub-type 'radiateur', 'centrale' or 'zone'
       if ($this->getId() == '') {
+        // ----- Copie d'une zone : comme pour un radiateur, la configuration est conservée,
+        //       sans la commande de température ni les états en cours, et la copie est désactivée.
+        if ($this->getConfiguration('nature_fil_pilote', '') != '') {
+          centralepilote::log('warning', "Copie de la zone '".$this->getName()."' : copie désactivée, à vérifier avant de l'activer");
+          $this->setConfiguration('temperature', '');
+          $this->setConfiguration('trigger_list', array());
+          $this->setConfiguration('bypass_type', 'no');
+          $this->setConfiguration('bypass_mode', 'no');
+          $this->setIsEnable(0);
+          $this->_pre_save_cache = null;
+          return;
+        }
+
         centralepilotelog::log('debug', "preSaveZone() : new zone, init properties");
         
         // ----- Set default values

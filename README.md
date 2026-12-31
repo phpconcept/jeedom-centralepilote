@@ -266,6 +266,8 @@ Release v2.0.2 (en développement) :
   - Un changement programmé demandé avec une heure invalide est refusé, avec un avertissement.
   - Un radiateur dupliqué garde son programme quand on l'active. Il repassait au programme par
     défaut.
+  - Une zone dupliquée garde ses réglages, sauf sa commande de température. Elle est créée
+    désactivée, comme un radiateur dupliqué. Elle repartait des valeurs par défaut, déjà active.
 
 Release v2.0.1-beta :
 - Bug corrections :
