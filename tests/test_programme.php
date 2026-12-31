@@ -9,6 +9,8 @@ cp_build_class('
   public static $progs = array();
   public $conf = array("programme_id"=>"10");
   public $appels = array();
+  public $cmd_prog = "";
+  public function cpCmdGetValue($k) { return $this->cmd_prog; }
   public static function log($l, $m) {}
   public static function cpProgGetList() { return self::$progs; }
   public static function cpProgSaveList($l) { self::$progs = json_decode(json_encode($l), true); }
@@ -18,7 +20,7 @@ cp_build_class('
   public function cpGetConf($k) { return $this->conf[$k] ?? ""; }
   public function refreshWidget() { $this->appels[] = "widget"; }
   public function cpPilotageProgSelect($id) { $this->appels[] = "programme:".$id; }
-', array('cpProgExist', 'cpProgNomValide', 'cpProgValueList', 'cpProgSave', 'cpProgLoad', 'cpProgGetName', 'cpPilotageProgDemande'));
+', array('cpProgExist', 'cpProgNomValide', 'cpProgValueList', 'cpProgSave', 'cpProgLoad', 'cpProgGetName', 'cpPilotageProgDemande', 'cpPilotageProgInit'));
 
 centralepilote::$progs = array(
   '0'  => array('id'=>'0', 'name'=>'Défaut', 'agenda'=>array()),
@@ -45,5 +47,15 @@ foreach (array('99', '') as $id) {
   cp_test::eq("programme '".$id."' inexistant -> programme gardé, un message", array(false, array('widget'), '10', 1), array($e->cpPilotageProgDemande($id), $e->appels, $e->conf['programme_id'], count(message::$liste)));
 }
 cp_test::ok('le message nomme le radiateur, l\'id et le programme gardé', (strpos(message::$liste[0], "'R'") !== false) && (strpos(message::$liste[0], 'Sans court') !== false));
+
+cp_test::suite('Première activation');
+foreach (array('10'=>'10', '0'=>'0', ''=>0, '99'=>0) as $v_conf => $v_attendu) {
+  $e = new centralepilote(); $e->conf['programme_id'] = (string)$v_conf; $e->cpPilotageProgInit();
+  cp_test::eq("commandes vides, programme '".$v_conf."' en configuration", array('programme:'.$v_attendu), $e->appels);
+}
+foreach (array('0', '11') as $v_cmd) {
+  $e = new centralepilote(); $e->cmd_prog = $v_cmd; $e->cpPilotageProgInit();
+  cp_test::eq("commande déjà à '".$v_cmd."' -> rien", array(), $e->appels);
+}
 
 exit(cp_test::bilan());

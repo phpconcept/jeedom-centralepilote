@@ -264,6 +264,8 @@ Release v2.0.2 (en développement) :
     invalide laissait le radiateur dans le mode demandé, sans retour prévu. La fin est maintenant
     calculée d'après le programme, avec un avertissement dans le log.
   - Un changement programmé demandé avec une heure invalide est refusé, avec un avertissement.
+  - Un radiateur dupliqué garde son programme quand on l'active. Il repassait au programme par
+    défaut.
 
 Release v2.0.1-beta :
 - Bug corrections :

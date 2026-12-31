@@ -4591,6 +4591,25 @@ class centralepilote extends eqLogic {
     /* -------------------------------------------------------------------------*/
 
     /**---------------------------------------------------------------------------
+     * Method : cpPilotageProgInit()
+     * Description :
+     *   A la première activation, les commandes du programme sont encore vides : les
+     *   remplir avec le programme de la configuration (cas d'un radiateur dupliqué),
+     *   ou le programme par défaut s'il n'y en a pas ou s'il n'existe plus.
+     * Parameters :
+     * Returned value : 
+     * ---------------------------------------------------------------------------
+     */
+    public function cpPilotageProgInit() {
+      if ($this->cpCmdGetValue('programme_id') != '') {
+        return;
+      }
+      $v_prog_id = $this->cpGetConf('programme_id');
+      $this->cpPilotageProgSelect(centralepilote::cpProgExist($v_prog_id) ? $v_prog_id : 0);
+    }
+    /* -------------------------------------------------------------------------*/
+
+    /**---------------------------------------------------------------------------
      * Method : cpPilotageProgRemove()
      * Description :
      *   Cette fonction est appelée lorsqu'un id de programme est supprimé.
@@ -4680,9 +4699,7 @@ class centralepilote extends eqLogic {
       }
 
       // ----- Set default values if needed
-      if ($this->cpCmdGetValue('programme_id') == '') {
-        $this->cpPilotageProgSelect(0);
-      }
+      $this->cpPilotageProgInit();
       
       // ----- Délestage en cours, ou ancien bypass à oublier. A faire aussi en zone : un
       //       radiateur désactivé n'a pas vu la fin du délestage, et resterait délesté.
@@ -4782,9 +4799,7 @@ class centralepilote extends eqLogic {
       }
           
       // ----- Set default values if needed
-      if ($this->cpCmdGetValue('programme_id') == '') {
-        $this->cpPilotageProgSelect(0);
-      }
+      $this->cpPilotageProgInit();
 
       // ----- Délestage en cours, ou ancien bypass à oublier
       if (!$this->cpBypassSynchro()) {
